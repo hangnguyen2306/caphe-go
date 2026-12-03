@@ -1,0 +1,46 @@
+@startuml
+left to right direction
+
+actor "Khách" as Khach
+actor "Nhân viên quầy" as NhanVien
+actor "Chủ quán" as ChuQuan
+actor "Thời gian" as ThoiGian
+
+rectangle "App CàPhê Go" {
+  usecase "Đăng nhập" as UC01
+  usecase "Xóa tài khoản" as UC02
+  usecase "Xem thực đơn" as UC03
+  usecase "Bỏ vào giỏ" as UC04
+  usecase "Đặt đơn mang đi" as UC05
+  usecase "Hủy đơn" as UC06
+  usecase "Theo dõi đơn" as UC07
+  usecase "Đặt lại đơn cũ" as UC08
+  usecase "Xem điểm" as UC09
+  usecase "Nhận đơn" as UC10
+  usecase "Sửa thực đơn" as UC11
+  usecase "Tạo voucher" as UC12
+  usecase "Xem báo cáo ngày" as UC13
+  usecase "Tự hủy đơn chuyển khoản\nquá 15 phút" as UC14
+}
+
+Khach -- UC01
+Khach -- UC02
+Khach -- UC03
+Khach -- UC04
+Khach -- UC05
+Khach -- UC06
+Khach -- UC07
+Khach -- UC08
+Khach -- UC09
+
+UC10 -- NhanVien
+
+' Chủ quán làm được mọi việc của nhân viên quầy.
+NhanVien <|-- ChuQuan
+
+UC11 -- ChuQuan
+UC12 -- ChuQuan
+UC13 -- ChuQuan
+
+UC14 -- ThoiGian
+@enduml

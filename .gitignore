@@ -1,0 +1,8 @@
+.claude/settings.local.json
+api/.env
+.env
+*.jks
+key.properties
+build/
+.dart_tool/
+node_modules/
