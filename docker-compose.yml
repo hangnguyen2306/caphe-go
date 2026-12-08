@@ -1,0 +1,44 @@
+# Cơ sở dữ liệu cho CàPhê Go. Chạy: docker compose up -d --wait
+# Tên đăng nhập, mật khẩu, tên database lấy từ file .env (mẫu ở .env.example).
+name: caphego
+
+services:
+  db:
+    image: postgres:16.4
+    container_name: caphego-db
+    # Tự bật lại khi Docker khởi động (sau khi tắt máy), trừ khi bạn tự dừng.
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Thiếu POSTGRES_USER trong .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Thiếu POSTGRES_DB trong .env}
+    ports:
+      # Chỉ máy này truy cập được (127.0.0.1), máy khác trong mạng không vào được.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Dữ liệu nằm trong ngăn chứa có tên, không mất khi xóa hay dựng lại container.
+      - caphego-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  adminer:
+    image: adminer:5.4.1
+    container_name: caphego-adminer
+    restart: unless-stopped
+    environment:
+      # Ô "Server" trên trang đăng nhập Adminer điền sẵn là db.
+      ADMINER_DEFAULT_SERVER: db
+    ports:
+      # Mở http://localhost:8080 trên máy này.
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  caphego-db-data:
+    name: caphego-db-data
