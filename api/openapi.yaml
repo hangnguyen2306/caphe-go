@@ -1,0 +1,676 @@
+openapi: 3.0.3
+info:
+  title: CàPhê Go API
+  version: 1.0.0
+  description: |
+    Máy chủ đặt trước cà phê, một quán, chỉ bán mang đi.
+
+    Chỉ mô tả các việc **đã có trong mã**. Việc chưa làm (xóa tài khoản, xem điểm, các việc của chủ quán như sửa thực đơn, voucher, báo cáo) chưa ghi ở đây.
+
+    **Cách thử:** xin mã ở `POST /api/v1/auth/otp` (mã 6 số hiện ở cửa sổ chạy server), đăng nhập ở `POST /api/v1/auth/login`, chép `access_token` bấm nút **Authorize** ở trên cùng.
+
+    **Khuôn chung:** thành công `{"data": ...}`; lỗi `{"error": {"code", "message"}}`, `message` bằng tiếng Việt. Tiền là số nguyên đồng, giờ có múi giờ. Danh sách trả đầy đủ một lần, chưa chia trang.
+servers:
+  - url: /
+    description: Máy chủ đang mở trang này
+tags:
+  - name: Hệ thống
+  - name: Đăng nhập
+  - name: Thực đơn
+  - name: Đơn của khách
+  - name: Quầy
+
+paths:
+  /api/v1/health:
+    get:
+      tags: [Hệ thống]
+      summary: Máy chủ còn sống không
+      responses:
+        '200':
+          description: Còn sống
+          content:
+            application/json:
+              example: { data: { status: ok } }
+
+  # ---------------------------------------------------------------- Đăng nhập
+  /api/v1/auth/otp:
+    post:
+      tags: [Đăng nhập]
+      summary: Gửi mã 6 số qua email (việc 1)
+      description: |
+        Ai cũng gọi được. Luôn trả `sent: true` dù email đã có tài khoản hay chưa.
+        Mã sống 5 phút, xin lại cách ít nhất 60 giây.
+        **Hiện chưa gửi email thật:** khi phát triển, mã được in ra cửa sổ chạy server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, example: lan@example.com, description: "Chữ hoa, dấu cách thừa được tự bỏ" }
+      responses:
+        '200':
+          description: Đã tạo mã
+          content:
+            application/json:
+              example: { data: { sent: true } }
+        '400':
+          description: "`INVALID_EMAIL`: email sai dạng."
+          content:
+            application/json:
+              example: { error: { code: INVALID_EMAIL, message: "Email chưa đúng dạng, bạn kiểm tra lại nhé.", fields: { email: Email chưa đúng dạng. } } }
+        '429':
+          description: "`OTP_TOO_MANY`: vừa xin mã, chưa đủ 60 giây."
+          content:
+            application/json:
+              example: { error: { code: OTP_TOO_MANY, message: "Bạn vừa xin mã, đợi 60 giây rồi xin lại nhé." } }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Đăng nhập]
+      summary: Đăng nhập bằng mã 6 số (việc 2)
+      description: Email chưa có tài khoản thì tạo mới với vai trò khách (customer). Sai 5 lần thì mã bị khóa, phải xin mã mới.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: { type: string, example: lan@example.com }
+                code: { type: string, pattern: '^\d{6}$', example: '123456' }
+      responses:
+        '200':
+          description: Đăng nhập được
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Session' }
+        '400':
+          description: |
+            - `VALIDATION_FAILED`: mã không phải 6 chữ số
+            - `INVALID_EMAIL`: email sai dạng
+            - `OTP_WRONG`: mã chưa đúng
+            - `OTP_EXPIRED`: mã hết hạn, đã dùng, hoặc chưa xin mã
+          content:
+            application/json:
+              examples:
+                sai_ma:
+                  value: { error: { code: OTP_WRONG, message: "Mã chưa đúng, bạn kiểm tra lại nhé." } }
+                het_han:
+                  value: { error: { code: OTP_EXPIRED, message: "Mã đã hết hạn hoặc đã dùng rồi, bạn xin mã mới nhé." } }
+        '429':
+          description: "`OTP_LOCKED`: sai quá nhiều lần."
+          content:
+            application/json:
+              example: { error: { code: OTP_LOCKED, message: "Bạn nhập sai quá nhiều lần, hãy xin mã mới." } }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Đăng nhập]
+      summary: Đổi thẻ làm mới lấy cặp thẻ mới (việc 3)
+      description: Mỗi thẻ làm mới chỉ dùng được một lần; thẻ cũ bị thu hồi ngay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Cặp thẻ mới
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401':
+          description: "`REFRESH_INVALID`: thẻ sai, hết hạn hoặc đã thu hồi, phải đăng nhập lại."
+          content:
+            application/json:
+              example: { error: { code: REFRESH_INVALID, message: "Phiên đăng nhập đã hết hạn, bạn đăng nhập lại nhé." } }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Đăng nhập]
+      summary: Đăng xuất (việc 4)
+      description: Thu hồi thẻ làm mới. Không cần thẻ đăng nhập, chỉ cần thẻ làm mới. Thẻ lạ hoặc đã thu hồi vẫn trả thành công.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Xong
+          content:
+            application/json:
+              example: { data: {} }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  # ----------------------------------------------------------------- Thực đơn
+  /api/v1/menu:
+    get:
+      tags: [Thực đơn]
+      summary: Xem thực đơn (việc 6)
+      description: |
+        Không cần đăng nhập. Chỉ có món còn bán (món bật `is_visible` **và** nhóm bật `is_active`);
+        tùy chọn chỉ có khi còn bán. Kèm các luật của quán để app hiển thị, không ghi cứng trong app.
+
+        **Lọc và sắp xếp** (không bắt buộc, dùng chung được): chỉ nhận `category_id`, `q`, `sort`, `order`.
+        Tên lạ hoặc giá trị lạ bị từ chối (400). Sắp xếp chỉ đổi thứ tự món trong từng nhóm; các nhóm vẫn theo thứ tự của quán.
+      parameters:
+        - name: category_id
+          in: query
+          description: Chỉ lấy món của nhóm này. Nhóm không có thật thì trả danh sách rỗng.
+          schema: { type: integer, minimum: 1 }
+        - name: q
+          in: query
+          description: Tìm theo tên món, không phân biệt chữ hoa thường, khớp một phần. Chưa bỏ dấu (gõ `dau` không ra "dâu").
+          schema: { type: string, maxLength: 100 }
+        - name: sort
+          in: query
+          description: Sắp xếp món theo giá hoặc tên. Không gửi thì giữ thứ tự của quán.
+          schema: { type: string, enum: [price, name] }
+        - name: order
+          in: query
+          description: Chiều sắp xếp. Chỉ dùng khi có `sort`.
+          schema: { type: string, enum: [asc, desc], default: asc }
+      responses:
+        '200':
+          description: Thực đơn
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Menu' }
+        '400':
+          description: "`VALIDATION_FAILED`: tên lọc lạ hoặc giá trị lạ; từng ô sai ở `fields`."
+          content:
+            application/json:
+              example: { error: { code: VALIDATION_FAILED, message: "Cách lọc hoặc sắp xếp chưa đúng, bạn kiểm tra lại nhé.", fields: { sort: "Giá trị chưa đúng. Chỉ nhận: price, name." } } }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  # ------------------------------------------------------------ Đơn của khách
+  /api/v1/orders:
+    post:
+      tags: [Đơn của khách]
+      summary: Đặt đơn mang đi (việc 8)
+      description: |
+        Chỉ khách (customer). **App không gửi giá**: giá, giảm giá và tổng tiền do server tính từ thực đơn;
+        trường giá nếu có gửi kèm sẽ bị bỏ qua. Ghi đủ hoặc không ghi gì: có một món hết thì không tạo đơn nào.
+
+        **Gửi lại an toàn:** gửi lại cùng `Idempotency-Key` và cùng nội dung thì trả về đơn cũ (200), không tạo đơn thứ hai.
+        Cùng `Idempotency-Key` mà nội dung khác thì lỗi `REQUEST_ID_REUSED`.
+
+        Giờ lấy: trong **hôm nay**, từ 6:30 đến 21:00 (giờ Việt Nam), sau giờ đặt ít nhất 10 phút.
+        Tiền mặt vào trạng thái `awaiting_accept`; VietQR vào `awaiting_payment` kèm `payment_deadline_at` (15 phút).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Mã yêu cầu dạng uuid, app tạo mới mỗi lần khách bấm "Đặt". Lưu vào cột `orders.request_id`.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrder' }
+            example:
+              pickup_at: '2026-12-10T20:30:00+07:00'
+              payment_method: cash
+              voucher_code: GIAM20K
+              items:
+                - { product_id: 1, size: L, ice: Ít đá, sugar: 50%, quantity: 1 }
+      responses:
+        '201':
+          description: Đơn mới
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '200':
+          description: Gửi lại cùng `Idempotency-Key` và cùng nội dung, trả đơn cũ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '400':
+          description: |
+            - `VALIDATION_FAILED`: thiếu hoặc sai dữ liệu, kể cả thiếu `Idempotency-Key` (chi tiết ở `fields`)
+            - `EMPTY_CART`: giỏ trống
+            - `QUANTITY_INVALID`: số lượng ngoài 1–20
+            - `OPTION_INVALID`: size, đá hoặc đường không có hoặc chưa chọn
+            - `PICKUP_OUTSIDE_HOURS`: ngoài 6:30–21:00, hoặc không phải hôm nay
+            - `PICKUP_TOO_SOON`: sớm hơn 10 phút sau bây giờ
+          content:
+            application/json:
+              examples:
+                so_luong:
+                  value: { error: { code: QUANTITY_INVALID, message: "Số lượng mỗi món phải từ 1 đến 20.", fields: { 'items[0].quantity': Số lượng mỗi món từ 1 đến 20. } } }
+                gio_lay:
+                  value: { error: { code: PICKUP_TOO_SOON, message: "Giờ lấy phải sau bây giờ ít nhất 10 phút." } }
+                gio_lay_ngoai_gio:
+                  value: { error: { code: PICKUP_OUTSIDE_HOURS, message: "Chỉ nhận lấy hàng trong hôm nay, từ 6:30 đến 21:00." } }
+                gio_trong:
+                  value: { error: { code: EMPTY_CART, message: "Giỏ đang trống, bạn chọn món rồi hãy đặt nhé." } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: |
+            - `PRODUCT_UNAVAILABLE`: có món hết hoặc ẩn (`products` nêu tên món), không tạo đơn nào
+            - `VOUCHER_INVALID`: voucher sai, ngừng, chưa đến hạn, hết hạn hoặc hết lượt
+            - `REQUEST_ID_REUSED`: cùng `Idempotency-Key` nhưng nội dung khác
+          content:
+            application/json:
+              examples:
+                het_mon:
+                  value: { error: { code: PRODUCT_UNAVAILABLE, message: "Món đã hết hoặc không còn bán: Bánh tiramisu.", products: [{ product_id: 17, name: Bánh tiramisu }] } }
+                voucher:
+                  value: { error: { code: VOUCHER_INVALID, message: "Mã giảm giá đã hết lượt dùng." } }
+                trung_ma:
+                  value: { error: { code: REQUEST_ID_REUSED, message: "Mã yêu cầu này đã dùng cho một đơn khác. Bạn bấm đặt lại để tạo mã mới nhé." } }
+        '500': { $ref: '#/components/responses/ServerError' }
+    get:
+      tags: [Đơn của khách]
+      summary: Danh sách đơn của tôi (việc 9)
+      description: |
+        Chỉ khách (customer). Toàn bộ đơn của khách, mặc định mới nhất trước, trả đầy đủ một lần.
+        App tự chia "đang xử lý" và "lịch sử" theo `status`, hoặc nhờ server lọc bằng `status`.
+        Chỉ nhận `status` và `sort`; tên lạ hoặc giá trị lạ bị từ chối (400).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          description: Chỉ lấy đơn ở trạng thái này. Không gửi thì lấy mọi trạng thái.
+          schema: { type: string, enum: [awaiting_payment, awaiting_accept, preparing, ready, cancelled] }
+        - name: sort
+          in: query
+          description: Theo giờ đặt.
+          schema: { type: string, enum: [newest, oldest], default: newest }
+      responses:
+        '200':
+          description: Danh sách (rỗng nếu chưa có đơn)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/OrderSummary' }
+        '400':
+          description: "`VALIDATION_FAILED`: tên lọc lạ hoặc giá trị lạ; từng ô sai ở `fields`."
+          content:
+            application/json:
+              example: { error: { code: VALIDATION_FAILED, message: "Cách lọc hoặc sắp xếp chưa đúng, bạn kiểm tra lại nhé.", fields: { status: "Giá trị chưa đúng. Chỉ nhận: awaiting_payment, awaiting_accept, preparing, ready, cancelled." } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/v1/orders/{id}:
+    get:
+      tags: [Đơn của khách]
+      summary: Chi tiết một đơn (việc 10)
+      description: Khách chỉ xem được đơn của mình (đơn người khác báo không tìm thấy). Nhân viên và chủ quán xem được mọi đơn.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Đơn
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/OrderNotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/v1/orders/{id}/cancel:
+    post:
+      tags: [Đơn của khách]
+      summary: Hủy đơn (việc 11)
+      description: |
+        Chỉ khách (customer), đơn của mình. Hủy được khi quán chưa pha (`awaiting_payment` hoặc `awaiting_accept`).
+        Hủy lại đơn đã tự hủy bởi khách: vẫn 200, trả đơn đó.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: "Đơn đã hủy (`status: cancelled`, `cancel_reason: customer`)"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/OrderNotFound' }
+        '409':
+          description: |
+            - `ORDER_ALREADY_PREPARING`: quán đã bắt đầu pha
+            - `ORDER_CANCELLED_TIMEOUT`: đơn đã tự hủy vì quá 15 phút chưa chuyển khoản
+          content:
+            application/json:
+              examples:
+                dang_pha:
+                  value: { error: { code: ORDER_ALREADY_PREPARING, message: "Quán đã bắt đầu pha, không hủy được." } }
+                het_han:
+                  value: { error: { code: ORDER_CANCELLED_TIMEOUT, message: "Đơn đã bị hủy vì quá 15 phút chưa chuyển khoản." } }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/v1/orders/{id}/reorder:
+    get:
+      tags: [Đơn của khách]
+      summary: Đặt lại đơn cũ, hỏi món nào còn bán (việc 7)
+      description: |
+        Chỉ khách (customer), đơn của mình. **Không tạo đơn.** Trả các dòng còn bán cùng tùy chọn cũ và **giá hiện tại**,
+        và các món không còn kèm lý do.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Kết quả
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Reorder' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/OrderNotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  # --------------------------------------------------------------------- Quầy
+  /api/v1/staff/orders:
+    get:
+      tags: [Quầy]
+      summary: Đơn chờ nhận (việc 13)
+      description: Nhân viên hoặc chủ quán. Các đơn `awaiting_accept`, xếp theo giờ lấy. Đơn VietQR chưa trả chưa hiện.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Danh sách đơn đầy đủ món
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/v1/orders/{id}/accept:
+    post:
+      tags: [Quầy]
+      summary: Nhận đơn (việc 14)
+      description: Nhân viên hoặc chủ quán. `awaiting_accept` thành `preparing`; từ lúc này khách không hủy được.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: "Đơn đã nhận (`status: preparing`, có `accepted_at`)"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/OrderNotFound' }
+        '409':
+          description: |
+            - `ORDER_CANCELLED`: đơn đã bị hủy
+            - `ORDER_ALREADY_ACCEPTED`: đã có người nhận (bấm lại cũng ra lỗi này)
+            - `ORDER_NOT_READY`: đơn VietQR chưa trả tiền
+          content:
+            application/json:
+              examples:
+                da_huy:
+                  value: { error: { code: ORDER_CANCELLED, message: "Đơn đã bị hủy." } }
+                da_nhan:
+                  value: { error: { code: ORDER_ALREADY_ACCEPTED, message: "Đã có người nhận đơn này." } }
+                chua_tra:
+                  value: { error: { code: ORDER_NOT_READY, message: "Đơn chuyển khoản này chưa được thanh toán." } }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: "`access_token` lấy từ `POST /api/v1/auth/login`. Sống 30 phút."
+
+  parameters:
+    OrderId:
+      name: id
+      in: path
+      required: true
+      description: Số riêng của đơn (`id`, không phải mã đơn `order_code`). Không phải số nguyên dương thì báo không tìm thấy.
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    Unauthenticated:
+      description: "`UNAUTHENTICATED`: chưa gửi thẻ, thẻ sai hoặc hết hạn."
+      content:
+        application/json:
+          example: { error: { code: UNAUTHENTICATED, message: Bạn cần đăng nhập lại. } }
+    Forbidden:
+      description: "`FORBIDDEN`: vai trò không được làm việc này."
+      content:
+        application/json:
+          example: { error: { code: FORBIDDEN, message: Bạn không có quyền làm việc này. } }
+    OrderNotFound:
+      description: "`ORDER_NOT_FOUND`: không có đơn này, hoặc là đơn của người khác."
+      content:
+        application/json:
+          example: { error: { code: ORDER_NOT_FOUND, message: Không tìm thấy đơn này. } }
+    ValidationFailed:
+      description: "`VALIDATION_FAILED`: thiếu hoặc sai dữ liệu gửi lên; từng ô ở `fields`."
+      content:
+        application/json:
+          example: { error: { code: VALIDATION_FAILED, message: "Dữ liệu gửi lên chưa đúng, bạn kiểm tra lại nhé.", fields: { refresh_token: Thiếu thẻ làm mới. } } }
+    ServerError:
+      description: "`SERVER_ERROR`: lỗi phía máy chủ, chi tiết không gửi cho app."
+      content:
+        application/json:
+          example: { error: { code: SERVER_ERROR, message: "Máy chủ đang gặp sự cố, thử lại sau." } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: Mã lỗi để app nhận ra lỗi nào }
+            message: { type: string, description: Câu tiếng Việt cho khách đọc }
+            fields: { type: object, additionalProperties: { type: string }, description: Lỗi theo từng ô }
+            products: { type: array, items: { type: object }, description: Chỉ có ở PRODUCT_UNAVAILABLE }
+            items: { type: array, items: { type: object }, description: Chỉ có ở OPTION_INVALID }
+
+    Session:
+      type: object
+      properties:
+        access_token: { type: string, description: "Thẻ đăng nhập, gửi ở header Authorization" }
+        refresh_token: { type: string, description: "Thẻ làm mới, dùng một lần" }
+        expires_in: { type: integer, example: 1800, description: Số giây thẻ đăng nhập còn sống }
+        user: { $ref: '#/components/schemas/User' }
+
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        role: { type: string, enum: [customer, staff, owner] }
+
+    Menu:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              products:
+                type: array
+                items: { $ref: '#/components/schemas/Product' }
+        rules: { $ref: '#/components/schemas/Rules' }
+
+    Product:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        base_price: { type: integer, description: Giá một ly (đồng) }
+        image_url: { type: string, nullable: true }
+        options:
+          type: object
+          properties:
+            size: { type: array, items: { $ref: '#/components/schemas/Option' } }
+            ice: { type: array, items: { $ref: '#/components/schemas/Option' } }
+            sugar: { type: array, items: { $ref: '#/components/schemas/Option' } }
+
+    Option:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string, example: L }
+        extra_price: { type: integer, description: Phụ thu (đồng), example: 10000 }
+
+    Rules:
+      type: object
+      properties:
+        open_time: { type: string, example: '06:30' }
+        close_time: { type: string, example: '21:00' }
+        timezone: { type: string, example: Asia/Ho_Chi_Minh }
+        min_pickup_lead_minutes: { type: integer, example: 10 }
+        payment_timeout_minutes: { type: integer, example: 15 }
+        min_quantity: { type: integer, example: 1 }
+        max_quantity: { type: integer, example: 20 }
+
+    CreateOrder:
+      type: object
+      required: [pickup_at, payment_method, items]
+      properties:
+        pickup_at: { type: string, format: date-time, description: "Giờ lấy, bắt buộc kèm múi giờ (ví dụ +07:00 hoặc Z)" }
+        payment_method: { type: string, enum: [cash, vietqr] }
+        voucher_code: { type: string, nullable: true, description: Không phân biệt chữ hoa thường }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id: { type: integer }
+              size: { type: string, nullable: true, description: Tên lựa chọn đúng như trong thực đơn; bắt buộc nếu món có }
+              ice: { type: string, nullable: true }
+              sugar: { type: string, nullable: true }
+              quantity: { type: integer, minimum: 1, maximum: 20 }
+
+    OrderItem:
+      type: object
+      properties:
+        product_id: { type: integer }
+        product_name: { type: string, description: Tên món lúc bán }
+        size_name: { type: string, nullable: true }
+        ice_name: { type: string, nullable: true }
+        sugar_name: { type: string, nullable: true }
+        unit_price: { type: integer, description: "Giá một ly lúc bán, đã gồm phụ thu" }
+        quantity: { type: integer }
+        line_amount: { type: integer, description: unit_price nhân quantity }
+
+    Order:
+      type: object
+      properties:
+        id: { type: integer }
+        order_code: { type: string, example: CGRT7WF, description: Mã khách đưa ở quầy }
+        status: { type: string, enum: [awaiting_payment, awaiting_accept, preparing, ready, cancelled] }
+        payment_method: { type: string, enum: [cash, vietqr] }
+        pickup_at: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
+        voucher_code: { type: string, nullable: true }
+        subtotal_amount: { type: integer, description: Tạm tính (đồng) }
+        discount_amount: { type: integer }
+        total_amount: { type: integer, description: Tổng phải trả = tạm tính trừ giảm }
+        payment_deadline_at: { type: string, format: date-time, nullable: true, description: Hạn trả VietQR; tiền mặt thì null }
+        created_at: { type: string, format: date-time }
+        accepted_at: { type: string, format: date-time, nullable: true }
+        cancelled_at: { type: string, format: date-time, nullable: true }
+        cancel_reason: { type: string, enum: [customer, payment_timeout], nullable: true }
+
+    OrderSummary:
+      type: object
+      properties:
+        id: { type: integer }
+        order_code: { type: string }
+        status: { type: string, enum: [awaiting_payment, awaiting_accept, preparing, ready, cancelled] }
+        total_amount: { type: integer }
+        pickup_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+
+    Reorder:
+      type: object
+      properties:
+        available:
+          type: array
+          items:
+            type: object
+            properties:
+              product_id: { type: integer }
+              product_name: { type: string }
+              size: { type: string, nullable: true }
+              ice: { type: string, nullable: true }
+              sugar: { type: string, nullable: true }
+              quantity: { type: integer }
+              unit_price: { type: integer, description: "Giá hiện tại, không phải giá đơn cũ" }
+        unavailable:
+          type: array
+          items:
+            type: object
+            properties:
+              product_name: { type: string }
+              reason: { type: string }
