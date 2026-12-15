@@ -4,7 +4,7 @@
 - Ứng dụng đặt trước cho quán cà phê: “đặt trước, lấy liền”. App ở `app/`, máy chủ ở `api/`, tài liệu ở `docs/`.
 - App hiện có: màn giới thiệu, 4 món cố định trong mã, chọn số lượng (1–20), form đặt trước, dòng trạng thái máy chủ.
 - Đơn đặt trước trong app **chưa gửi đi và chưa lưu**: app chưa gọi API nào ngoài `/health`. Địa chỉ quán trong app là giả.
-- Máy chủ đã làm 13 việc: thực đơn (có lọc, sắp xếp), đăng nhập bằng mã 6 số, đặt, xem, hủy, nhận đơn, đặt lại, trang `/docs` (xem `docs/api.md`, `api/openapi.yaml`). **Chưa làm:** xóa tài khoản (chờ quyết), xem điểm, việc của chủ quán, tự hủy đơn VietQR quá 15 phút, gửi email thật (mã 6 số hiện ở cửa sổ chạy server).
+- Máy chủ đã làm 13 việc: thực đơn (có lọc, sắp xếp), đăng nhập bằng mã 6 số gửi qua email, đặt, xem, hủy, nhận đơn, đặt lại, trang `/docs` (xem `docs/api.md`, `api/openapi.yaml`). **Chưa làm:** xóa tài khoản (chờ quyết), xem điểm, việc của chủ quán, tự hủy đơn VietQR quá 15 phút, thử gửi email với dịch vụ thật (mới thử với máy chủ SMTP giả).
 - Một quán, chỉ bán mang đi, mở 6:30–21:00; người dùng: khách, nhân viên quầy, chủ quán. Không giao hàng, không nhiều chi nhánh.
 - Nghiệp vụ: `docs/dac-ta/nghiep-vu.md`. Làm API hay màn hình nào thì đọc việc tương ứng trong `docs/use-case.md`. Thứ tự làm tính năng: cần tôi bổ sung.
 
@@ -20,9 +20,9 @@
 - Trong `app/`: `flutter run` (máy ảo: thêm `-d emulator-5554`), `flutter analyze`, `dart format lib test`.
 - Máy này: nếu không nhận `flutter`, dùng `$env:USERPROFILE\develop\flutter\bin\flutter.bat` (PowerShell).
 - Cơ sở dữ liệu: ở thư mục gốc `docker compose up -d`. Nạp lại dữ liệu mẫu: xem `README.md`.
-- Trong `api/`: `npm install`, `npm run dev` (cổng 3000). Cần `api/.env` gồm `PORT`, `HOST`, `DATABASE_URL`, `AUTH_SECRET` (mẫu ở `api/.env.example`). Trang thử API: `http://127.0.0.1:3000/docs`.
+- Trong `api/`: `npm install`, `npm run dev` (cổng 3000). Cần `api/.env` gồm `PORT`, `HOST`, `DATABASE_URL`, `AUTH_SECRET`, và `SMTP_*`, `MAIL_FROM` để gửi email (mẫu ở `api/.env.example`). Lúc phát triển chạy thêm `node tools/dev-inbox.js` ở một cửa sổ khác: mã 6 số hiện ở đó, **không bao giờ ghi vào nhật ký server**. Trang thử API: `http://127.0.0.1:3000/docs`.
 - Đổi địa chỉ máy chủ: `flutter run --dart-define=API_BASE_URL=http://...`
-- Kiểm thử máy chủ (chưa có lệnh `npm test`): trong `api/` chạy `node --env-file=.env --test tests/logic.test.js tests/auth.test.js tests/query.test.js tests/menu-filter.test.js`.
+- Kiểm thử máy chủ (chưa có lệnh `npm test`): trong `api/` chạy `node --env-file=.env --test tests/logic.test.js tests/auth.test.js tests/query.test.js tests/menu-filter.test.js tests/pagination.test.js tests/orders-paging.test.js tests/auth-flow.test.js tests/roles.test.js`.
 - Kiểm thử app: `flutter test` bị Windows chặn trên máy này, `widget_test.dart` đã lỗi thời.
 
 ## Quy ước mã
@@ -40,8 +40,8 @@
 - Chỉ bản debug của app được gọi `http`; các bản khác phải dùng `https`.
 - Lỗi dạng `{"error":{"code":"MA_LOI","message":"câu tiếng Việt","fields":{...}}}`; `code` bằng tiếng Anh viết hoa. Tên trường nối gạch dưới, khớp tên cột cơ sở dữ liệu. Tiền là số nguyên đồng; app không gửi giá.
 - Xác thực: header `Authorization: Bearer <access_token>` lấy từ `POST /api/v1/auth/login`. Đặt đơn dùng header `Idempotency-Key` (uuid) để gửi lại không tạo đơn thứ hai.
-- Danh sách trả đầy đủ một lần, **chưa chia trang** (để bài 5.3). Lọc, sắp xếp: chỉ nhận các tên đã khai báo, lạ thì báo lỗi 400.
-- Số liệu đăng nhập (mã sống 5 phút, sai 5 lần thì khóa, thẻ 30 phút) là đề xuất, chủ quán chưa trả lời; đổi ở `authRules` trong `api/src/logic/rules.js`.
+- Danh sách đơn của khách chia trang (`page`, mặc định `limit` 20, tối đa 100, kèm `meta`); thực đơn (~20 món) và danh sách chờ nhận của quầy trả đầy đủ một lần. Lọc, sắp xếp: chỉ nhận các tên đã khai báo, lạ thì báo lỗi 400.
+- Đăng nhập: mã 6 số sống 5 phút, sai 5 lần thì hủy mã, xin tối đa 5 lần / 15 phút (mỗi email và mỗi IP); vé ngắn 15 phút, vé dài 30 ngày (chỉ lưu bản băm); vé dài đã thu hồi mà bị dùng lại thì thu hồi mọi phiên của người đó. Chi tiết ở mục "Đăng nhập" cuối `docs/api.md`. Số liệu là đề xuất, chủ quán chưa trả lời; đổi ở `authRules` trong `api/src/logic/rules.js`.
 
 ## Nhật ký làm việc
 - 2026-12-01: đã có khung thư mục, app với các tính năng trên, máy chủ health; `flutter analyze` không lỗi.

@@ -22,9 +22,22 @@ const LATEST_OTP = `SELECT id, code_hash, attempts, used_at, (expires_at <= now(
                            extract(epoch FROM (now() - created_at))::float8 AS age_seconds
                       FROM otp_codes WHERE email = $1 ORDER BY created_at DESC, id DESC LIMIT 1`;
 
-export async function findLatestOtp(email, db = pool) {
-  const { rows } = await db.query(LATEST_OTP, [email]);
-  return rows[0] ?? null;
+// Xếp hàng các yêu cầu xin mã của CÙNG một email (khóa tự nhả khi giao dịch xong): đếm rồi mới thêm,
+// hai yêu cầu cùng lúc không cùng lọt qua giới hạn. Email khác nhau không chờ nhau.
+export async function lockEmailForOtp(email, db) {
+  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [email]);
+}
+
+// Tuổi (giây) của các mã đã xin trong khoảng gần đây, cũ nhất trước. Dùng để đếm giới hạn số lần xin.
+export async function recentOtpAges(email, windowSeconds, db) {
+  const { rows } = await db.query(
+    `SELECT extract(epoch FROM (now() - created_at))::float8 AS age_seconds
+       FROM otp_codes
+      WHERE email = $1 AND created_at > now() - make_interval(secs => $2::int)
+      ORDER BY created_at ASC`,
+    [email, windowSeconds],
+  );
+  return rows.map((r) => r.age_seconds);
 }
 
 // Khóa dòng mã mới nhất: nhiều yêu cầu đoán mã cùng lúc phải xếp hàng, không qua mặt được giới hạn số lần sai.
@@ -33,7 +46,7 @@ export async function lockLatestOtp(email, db) {
   return rows[0] ?? null;
 }
 
-export async function insertOtp(email, codeHash, ttlSeconds, db = pool) {
+export async function insertOtp(email, codeHash, ttlSeconds, db) {
   await db.query(
     `INSERT INTO otp_codes (email, code_hash, expires_at)
      VALUES ($1, $2, now() + make_interval(secs => $3::int))`,
@@ -41,8 +54,15 @@ export async function insertOtp(email, codeHash, ttlSeconds, db = pool) {
   );
 }
 
-export async function addWrongAttempt(otpId, db) {
-  await db.query('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1', [otpId]);
+// Ghi thêm một lần sai. Đủ maxAttempts lần thì HỦY mã: cho hết hạn ngay, dù nhập đúng sau đó cũng không dùng được.
+export async function addWrongAttempt(otpId, maxAttempts, db) {
+  await db.query(
+    `UPDATE otp_codes
+        SET attempts = attempts + 1,
+            expires_at = CASE WHEN attempts + 1 >= $2 THEN least(expires_at, now()) ELSE expires_at END
+      WHERE id = $1`,
+    [otpId, maxAttempts],
+  );
 }
 
 export async function markOtpUsed(otpId, db) {
@@ -65,6 +85,11 @@ export async function lockRefreshToken(tokenHash, db) {
     [tokenHash],
   );
   return rows[0] ?? null;
+}
+
+// Thu hồi MỌI vé dài còn hiệu lực của một người (đăng xuất khỏi mọi máy).
+export async function revokeAllRefreshTokensOfUser(userId, db) {
+  await db.query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
 }
 
 export async function revokeRefreshToken(id, db) {

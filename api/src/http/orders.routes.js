@@ -32,7 +32,8 @@ ordersRouter.post('/orders', ...customerOnly, async (req, res) => {
 
 // Việc 9: toàn bộ đơn của tôi.
 ordersRouter.get('/orders', ...customerOnly, async (req, res) => {
-  res.json({ data: await listMyOrders(req.user.id, parseOrdersQuery(req.query)) });
+  const { items, meta } = await listMyOrders(req.user.id, parseOrdersQuery(req.query));
+  res.json({ data: items, meta });
 });
 
 // Việc 13: đơn chờ nhận (đặt trước /orders/:id cho dễ đọc, hai địa chỉ không đụng nhau).

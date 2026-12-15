@@ -1,17 +1,24 @@
 // Tính toán: các việc chỉ đọc về đơn (danh sách, chi tiết, chờ nhận, đặt lại).
+import { inReadSnapshot } from '../data/db.js';
 import {
-  findAvailableOptions, findItemsOfOrder, findItemsOfOrders, findOrderById, findProductsByIds,
+  countOrdersOfUser, findAvailableOptions, findItemsOfOrder, findItemsOfOrders, findOrderById, findProductsByIds,
   listOrdersByStatus, listOrdersOfUser,
 } from '../data/orders.js';
 import { toOrderSummary, toOrderView } from './order-view.js';
+import { buildPageMeta } from './pagination.js';
 import { groupOptions } from './pricing.js';
 import { RuleError } from './rule-error.js';
 
 const notFound = () => new RuleError('ORDER_NOT_FOUND', 'Không tìm thấy đơn này.');
 
-// Việc 9: toàn bộ đơn của khách, mặc định mới nhất trước; có thể lọc theo trạng thái.
-export async function listMyOrders(userId, options = {}) {
-  return (await listOrdersOfUser(userId, options)).map(toOrderSummary);
+// Việc 9: đơn của khách, mặc định mới nhất trước; lọc theo trạng thái, chia trang.
+// Trả { items, meta }. Tổng đếm SAU KHI lọc, và đếm cùng ảnh chụp dữ liệu với lấy trang.
+export async function listMyOrders(userId, { status, newestFirst, page, limit }) {
+  const { rows, total } = await inReadSnapshot(async (db) => ({
+    total: await countOrdersOfUser(userId, status, db),
+    rows: await listOrdersOfUser(userId, { status, newestFirst, limit, offset: (page - 1) * limit }, db),
+  }));
+  return { items: rows.map(toOrderSummary), meta: buildPageMeta(page, limit, total) };
 }
 
 // Việc 10: khách chỉ xem đơn của mình; nhân viên và chủ quán xem mọi đơn.

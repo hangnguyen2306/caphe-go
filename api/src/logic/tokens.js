@@ -8,7 +8,9 @@ const sign = (data, secret) => createHmac('sha256', secret).update(data).digest(
 
 export function signAccessToken(userId, role, ttlSeconds, secret, nowMs = Date.now()) {
   const iat = Math.floor(nowMs / 1000);
-  const payload = Buffer.from(JSON.stringify({ sub: userId, role, iat, exp: iat + ttlSeconds })).toString('base64url');
+  // jti: mã ngẫu nhiên riêng của từng vé, để hai vé cấp trong cùng một giây vẫn khác nhau.
+  const jti = randomBytes(8).toString('hex');
+  const payload = Buffer.from(JSON.stringify({ sub: userId, role, iat, exp: iat + ttlSeconds, jti })).toString('base64url');
   return `${HEADER}.${payload}.${sign(`${HEADER}.${payload}`, secret)}`;
 }
 

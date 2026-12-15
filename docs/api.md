@@ -136,3 +136,167 @@ Gửi tên lạ, giá trị lạ, hoặc gửi một tên hai lần thì trả 4
 | `?sort=total_amount` (ở `/orders`) | `sort`: "Giá trị chưa đúng. Chỉ nhận: newest, oldest." |
 
 Nhiều ô sai cùng lúc thì báo hết, mỗi ô một câu.
+
+## Phân trang
+
+Đã làm ngày 2026-12-10, **chỉ cho danh sách đơn của tôi** (`GET /api/v1/orders`, việc 9). Mục này thay phần "chưa chia trang" ở trên cho riêng việc đó. Thực đơn chỉ có khoảng 20 món nên vẫn trả đầy đủ một lần và **không** nhận `page`, `limit`. Danh sách đơn chờ nhận của quầy (việc 13) chưa chia trang.
+
+### Gửi gì
+
+| Tên | Giá trị | Ý nghĩa |
+|---|---|---|
+| `page` | Số nguyên từ 1 đến 1.000.000 | Trang cần lấy. Mặc định 1 |
+| `limit` | Số nguyên từ 1 đến 100 | Số đơn mỗi trang. Mặc định **20**, tối đa **100** |
+
+Dùng chung được với `status` và `sort` (xem mục "Lọc và sắp xếp"), ví dụ `?status=cancelled&sort=oldest&page=2&limit=10`. Đơn xếp theo giờ đặt, hai đơn cùng giờ thì xếp tiếp theo số đơn, nên thứ tự cố định và đi hết các trang không trùng, không sót.
+
+### Trả gì
+
+`data` vẫn là danh sách đơn của trang đó. Thêm `meta`:
+
+```json
+{"data": [ ... 3 đơn ... ],
+ "meta": {"page": 2, "limit": 3, "total": 8, "total_pages": 3, "has_next": true}}
+```
+
+| Trường | Ý nghĩa |
+|---|---|
+| `page` | Đang ở trang mấy |
+| `limit` | Mỗi trang bao nhiêu đơn |
+| `total` | Tổng số đơn **sau khi lọc** (lọc `status=cancelled` thì chỉ đếm đơn đã hủy) |
+| `total_pages` | Tổng số trang (0 nếu không có đơn nào) |
+| `has_next` | `true` nếu còn trang sau |
+
+- Xin trang quá cuối vẫn trả 200: `data` rỗng, `has_next: false`, `total` vẫn đúng.
+- Không có đơn nào thì `data` rỗng, `total: 0`, `total_pages: 0`.
+- Tổng và trang được đọc cùng một lúc, nên khớp nhau dù có đơn mới chen vào giữa.
+
+### Lỗi
+
+Sai thì trả 400, theo khuôn lỗi chung, `code` là `VALIDATION_FAILED`, ô sai ở `fields`:
+
+| Gửi | Lời báo ở `fields` |
+|---|---|
+| `?limit=101` (quá 100) | `limit`: "Mỗi trang tối đa 100 đơn, bạn xin ít hơn nhé." |
+| `?limit=0`, `?limit=abc`, `?limit=1.5` | `limit`: "Số đơn mỗi trang phải là số nguyên từ 1 đến 100." |
+| `?page=0`, `?page=-1`, `?page=abc` | `page`: "Số trang phải là số nguyên từ 1 trở lên." |
+| `?page=1000001` | `page`: "Số trang quá lớn." |
+| `?page=1&page=2` (gửi hai lần) | `page`: "Chỉ nhận một giá trị." |
+
+## Đăng nhập
+
+Đã làm ngày 2026-12-10 cho 4 việc đăng nhập (việc 1 đến 4). **Mục này thay các chi tiết tương ứng ở trên** khi hai bên khác nhau. Dùng các bảng `users`, `otp_codes`, `refresh_tokens` có sẵn.
+
+Hai loại vé:
+
+| Vé | Trường | Sống | Lưu ở server |
+|---|---|---|---|
+| Vé ngắn | `access_token` | **15 phút** | Không lưu. Gửi ở header `Authorization: Bearer <vé>` |
+| Vé dài | `refresh_token` | **30 ngày** | Chỉ lưu **bản băm** (SHA-256), không lưu nguyên bản. Dùng một lần rồi đổi lấy cặp mới |
+
+Mã 6 số cũng chỉ lưu bản băm (HMAC-SHA256 với khóa bí mật của máy chủ), nên ai đọc được cơ sở dữ liệu cũng không đọc ra mã.
+
+### Xin mã: `POST /api/v1/auth/otp`
+
+App gửi `{"email": "lan@example.com"}`. Mã 6 số sinh ngẫu nhiên, **sống 5 phút**, gửi tới email. Email viết hoa và thừa dấu cách được tự chuẩn hóa. Xin mã mới thì mã cũ không dùng được nữa.
+
+**Luôn trả cùng một câu** (200), dù email sai dạng, đã có tài khoản hay chưa, để không ai dò được email nào có tài khoản:
+
+```json
+{"data": {"message": "Nếu email hợp lệ, mã đã được gửi."}}
+```
+
+(Việc này không còn trả `sent: true` hay lỗi `INVALID_EMAIL`.) Email gửi ở nền, nên gửi hỏng cũng không đổi câu trả lời.
+
+**Giới hạn: mỗi email và mỗi IP chỉ được xin 5 lần trong 15 phút.** Lần thứ 6 trả 429, kèm header `Retry-After` (số giây phải chờ):
+
+```json
+{"error": {"code": "OTP_TOO_MANY",
+           "message": "Bạn xin mã quá nhiều lần. Hãy thử lại sau 15 phút.",
+           "retry_after_seconds": 899}}
+```
+
+- Đếm theo email nằm trong cơ sở dữ liệu (còn sau khi khởi động lại server). Đếm theo IP nằm trong bộ nhớ của server, tắt server là đếm lại từ đầu.
+- IP là địa chỉ của kết nối, header `X-Forwarded-For` tự khai không được tin. Khi đặt server sau một máy chủ trung gian, cần cấu hình lại cách lấy IP.
+- Lần xin bị từ chối không tạo mã. Lần xin với email sai dạng vẫn tính vào giới hạn theo IP.
+
+### Xác nhận mã: `POST /api/v1/auth/login`
+
+App gửi `{"email", "code"}`. Đúng mã thì tạo khách mới nếu email chưa có tài khoản, trả vé:
+
+```json
+{"data": {"access_token": "...", "refresh_token": "...", "expires_in": 900,
+          "user": {"id": 3, "email": "lan@example.com", "role": "customer"}}}
+```
+
+| Tình huống | Trả về |
+|---|---|
+| Sai mã (lần 1 đến 4) | 400 `OTP_WRONG`: "Mã chưa đúng, bạn kiểm tra lại nhé." |
+| **Sai lần thứ 5** | 429 `OTP_LOCKED`: "Bạn nhập sai quá nhiều lần, mã đã bị hủy. Hãy xin mã mới." Mã bị hủy: nhập đúng sau đó cũng không vào được |
+| Mã quá 5 phút, đã dùng, hoặc chưa xin mã | 400 `OTP_EXPIRED`: "Mã đã hết hạn hoặc đã dùng rồi, bạn xin mã mới nhé." |
+| Mã không phải 6 chữ số | 400 `VALIDATION_FAILED` |
+| Email sai dạng | 400 `INVALID_EMAIL` |
+
+### Đổi vé: `POST /api/v1/auth/refresh`
+
+App gửi `{"refresh_token"}`. Mỗi lần đổi cấp **cặp vé mới** và **thu hồi vé dài cũ**.
+
+**Vé dài đã thu hồi mà bị dùng lại** (dấu hiệu bị lộ vé) thì trả 401 `REFRESH_INVALID` và **thu hồi mọi phiên của người đó**, kể cả vé mới và vé ở máy khác; phải đăng nhập lại bằng mã. Phiên của người khác không bị ảnh hưởng. Vé hết hạn hoặc bịa chỉ trả 401, không thu hồi gì.
+
+Vé ngắn đã cấp vẫn dùng được tới khi hết 15 phút, vì vé ngắn không lưu ở server.
+
+### Đăng xuất: `POST /api/v1/auth/logout`
+
+App gửi `{"refresh_token"}`. Vé dài bị thu hồi. Không cần vé ngắn, để đăng xuất được cả khi vé ngắn đã hết hạn. Bấm hai lần, hoặc vé lạ, vẫn trả 200 và **không** bị coi là "dùng lại vé", nên không thu hồi phiên khác.
+
+### Việc cần đăng nhập
+
+Thiếu vé ngắn, vé hết hạn, vé giả hoặc ký sai đều trả 401 `UNAUTHENTICATED`: "Bạn cần đăng nhập lại." Vai trò lấy từ cơ sở dữ liệu, không tin vai trò ghi trong vé.
+
+### Cấu hình (biến môi trường, mẫu ở `api/.env.example`)
+
+| Biến | Dùng cho |
+|---|---|
+| `AUTH_SECRET` | Khóa ký vé ngắn và băm mã 6 số. Ít nhất 32 ký tự ngẫu nhiên, giữ bí mật |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Gửi email. `SMTP_SECURE=true` cho cổng 465; để trống cho cổng 587 (tự nâng cấp STARTTLS). Không mã hóa thì chỉ gửi tới máy này |
+
+**Không ghi mã 6 số, vé hay mật khẩu vào nhật ký.** Lúc phát triển, chạy `node tools/dev-inbox.js` ở một cửa sổ riêng: nó nhận email do server gửi và in ra cửa sổ đó (đặt `SMTP_HOST=127.0.0.1`, `SMTP_PORT=2525`).
+
+### Tự kiểm tra bản băm
+
+File `docs/du-lieu/kiem-ma-bam.sql` chỉ đọc: đếm dòng không phải bản băm 64 ký tự trong `otp_codes` và `refresh_tokens` (phải bằng 0) và cho xem 10 dòng mới nhất mỗi bảng.
+
+## Phân quyền
+
+Ba vai trò: **khách** (`customer`), **nhân viên** (`staff`), **chủ quán** (`owner`). Mục này chỉ ghi lại quy tắc đã chạy; các mục trên không đổi.
+
+**Vai trò lấy từ đâu.** Thẻ đăng nhập chỉ dùng để biết *ai* đang gọi (số tài khoản). Mỗi lần gọi, máy chủ tra vai trò của tài khoản đó trong cơ sở dữ liệu. Vai trò nằm trong thẻ, trong header hay trong nội dung app gửi lên đều **bị bỏ qua**. Đổi vai trò hay xóa tài khoản có hiệu lực ngay, không phải chờ thẻ hết hạn.
+
+**Hai loại từ chối.**
+
+| Mã | Mã lỗi | Khi nào | Lời báo |
+|---|---|---|---|
+| 401 | `UNAUTHENTICATED` | Không có thẻ, thẻ sai chữ ký, hết hạn, hoặc tài khoản không còn | "Bạn cần đăng nhập lại." |
+| 403 | `FORBIDDEN` | Đã đăng nhập nhưng sai vai trò | "Bạn không có quyền làm việc này." |
+| 404 | `ORDER_NOT_FOUND` | Khách đụng đơn của người khác (xem, hủy, hỏi đặt lại). Trả lời y hệt đơn không có thật, để không lộ đơn có tồn tại | "Không tìm thấy đơn này." |
+
+**Bảng quyền.** ✅ được, ⛔ 403, 🔍 chỉ đơn của mình (đơn người khác: 404), ➖ chưa có mã.
+
+| # | Việc | Chưa đăng nhập | Khách | Nhân viên | Chủ quán |
+|---|---|---|---|---|---|
+| 1, 2 | Xin mã, đăng nhập | ✅ | ✅ | ✅ | ✅ |
+| 3, 4 | Làm mới thẻ, đăng xuất | cần thẻ dài | ✅ | ✅ | ✅ |
+| 5 | Xóa tài khoản | 401 | ➖ | ⛔ | ⛔ |
+| 6 | Xem thực đơn | ✅ | ✅ | ✅ | ✅ |
+| 7 | Hỏi đặt lại đơn cũ | 401 | 🔍 | ⛔ | ⛔ |
+| 8 | Đặt đơn | 401 | ✅ | ⛔ | ⛔ |
+| 9 | Danh sách đơn của tôi | 401 | 🔍 | ⛔ | ⛔ |
+| 10 | Chi tiết một đơn | 401 | 🔍 | ✅ mọi đơn | ✅ mọi đơn |
+| 11 | Hủy đơn | 401 | 🔍 | ⛔ | ⛔ |
+| 12 | Xem điểm | 401 | ➖ | ⛔ | ⛔ |
+| 13, 14 | Đơn chờ nhận, nhận đơn | 401 | ⛔ | ✅ | ✅ |
+| 15–20 | Việc của chủ quán | 401 | ➖ ⛔ | ➖ ⛔ | ➖ ✅ |
+
+Chốt tạm, chờ chủ quán xác nhận: nhân viên và chủ quán **không** đặt, hủy hay xem danh sách đơn hộ khách; quầy **chưa** được hủy đơn (xem việc 11); thực đơn cho xem khi chưa đăng nhập.
+
+Bài kiểm tra: `api/tests/roles.test.js` (khách Lan, khách Bảo, nhân viên).

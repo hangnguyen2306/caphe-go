@@ -98,17 +98,27 @@ export async function lockOrderById(id, db) {
   return rows[0] ?? null;
 }
 
-// Toàn bộ đơn của một khách (chưa chia trang), có thể lọc theo trạng thái (status, hoặc null là mọi trạng thái).
+// Đơn của một khách, có thể lọc theo trạng thái (status, hoặc null là mọi trạng thái), chia trang.
 // Hai câu SQL cố định cho hai chiều sắp xếp, nên vẫn dùng được mục lục (user_id, created_at giảm dần).
-// Chỉ có giá trị tham số (userId, status) đi vào câu SQL, không ghép chuỗi.
-const ORDERS_NEWEST_FIRST =
-  'SELECT * FROM orders WHERE user_id = $1 AND ($2::text IS NULL OR status = $2) ORDER BY created_at DESC, id DESC';
-const ORDERS_OLDEST_FIRST =
-  'SELECT * FROM orders WHERE user_id = $1 AND ($2::text IS NULL OR status = $2) ORDER BY created_at ASC, id ASC';
+// Thêm id vào cuối để thứ tự luôn xác định: hai đơn cùng giờ không nhảy qua lại giữa các trang.
+// Chỉ có giá trị tham số (userId, status, limit, offset) đi vào câu SQL, không ghép chuỗi.
+const ORDERS_NEWEST_FIRST = `SELECT * FROM orders WHERE user_id = $1 AND ($2::text IS NULL OR status = $2)
+                              ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`;
+const ORDERS_OLDEST_FIRST = `SELECT * FROM orders WHERE user_id = $1 AND ($2::text IS NULL OR status = $2)
+                              ORDER BY created_at ASC, id ASC LIMIT $3 OFFSET $4`;
 
-export async function listOrdersOfUser(userId, { status = null, newestFirst = true } = {}, db = pool) {
-  const { rows } = await db.query(newestFirst ? ORDERS_NEWEST_FIRST : ORDERS_OLDEST_FIRST, [userId, status]);
+export async function listOrdersOfUser(userId, { status = null, newestFirst = true, limit, offset }, db = pool) {
+  const { rows } = await db.query(newestFirst ? ORDERS_NEWEST_FIRST : ORDERS_OLDEST_FIRST, [userId, status, limit, offset]);
   return rows;
+}
+
+// Tổng số đơn của khách SAU KHI lọc theo trạng thái (cùng điều kiện với câu lấy trang).
+export async function countOrdersOfUser(userId, status = null, db = pool) {
+  const { rows } = await db.query(
+    'SELECT count(*)::int AS total FROM orders WHERE user_id = $1 AND ($2::text IS NULL OR status = $2)',
+    [userId, status],
+  );
+  return rows[0].total;
 }
 
 // Đơn Chờ nhận, xếp theo giờ lấy.

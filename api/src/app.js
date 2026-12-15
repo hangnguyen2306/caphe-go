@@ -1,15 +1,24 @@
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
-import { authRouter } from './http/auth.routes.js';
+import { createAuthRouter } from './http/auth.routes.js';
 import { ApiError, errorBody, fromRuleError, isRuleError } from './http/errors.js';
 import { menuRouter } from './http/menu.routes.js';
 import { ordersRouter } from './http/orders.routes.js';
+import { createRateLimiter } from './logic/rate-limit.js';
+import { authRules } from './logic/rules.js';
 
 // File mô tả API nằm cạnh package.json; trang /docs để trình duyệt tự đọc file này.
 const openapiFile = fileURLToPath(new URL('../openapi.yaml', import.meta.url));
 
-export function createApp() {
+// Các tham số chỉ để bài kiểm tra thay thế: otpIpLimiter (bộ giới hạn xin mã theo IP), sendEmail (cách gửi email).
+export function createApp({
+  otpIpLimiter = createRateLimiter({
+    max: authRules.otp_request_max,
+    windowSeconds: authRules.otp_request_window_seconds,
+  }),
+  sendEmail,
+} = {}) {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
 
@@ -20,7 +29,7 @@ export function createApp() {
   app.get('/openapi.yaml', (req, res) => res.type('application/yaml').sendFile(openapiFile));
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(null, { swaggerOptions: { url: '/openapi.yaml' } }));
 
-  app.use('/api/v1', authRouter);
+  app.use('/api/v1', createAuthRouter({ otpIpLimiter, sendEmail }));
   app.use('/api/v1', menuRouter);
   app.use('/api/v1', ordersRouter);
 
@@ -34,6 +43,7 @@ export function createApp() {
   app.use((error, req, res, next) => {
     if (isRuleError(error)) error = fromRuleError(error);
     if (error instanceof ApiError) {
+      res.set(error.headers);
       return res.status(error.status).json(errorBody(error));
     }
     if (error?.type === 'entity.parse.failed') {

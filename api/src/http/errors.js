@@ -3,11 +3,12 @@
 import { RuleError } from '../logic/rule-error.js';
 
 export class ApiError extends Error {
-  constructor(status, code, message, extra = {}) {
+  constructor(status, code, message, extra = {}, headers = {}) {
     super(message);
     this.status = status;
     this.code = code;
     this.extra = extra; // ví dụ { fields: {...} } hoặc { products: [...] }
+    this.headers = headers; // ví dụ { 'Retry-After': '120' }
   }
 }
 
@@ -34,7 +35,9 @@ const STATUS_OF_RULE_ERROR = {
 };
 
 export function fromRuleError(error) {
-  return new ApiError(STATUS_OF_RULE_ERROR[error.code] ?? 400, error.code, error.message, error.extra);
+  // Lỗi 429 kèm số giây phải chờ thì báo luôn ở header Retry-After.
+  const headers = error.extra.retry_after_seconds ? { 'Retry-After': String(error.extra.retry_after_seconds) } : {};
+  return new ApiError(STATUS_OF_RULE_ERROR[error.code] ?? 400, error.code, error.message, error.extra, headers);
 }
 
 export const isRuleError = (error) => error instanceof RuleError;

@@ -7,7 +7,7 @@ info:
 
     Chỉ mô tả các việc **đã có trong mã**. Việc chưa làm (xóa tài khoản, xem điểm, các việc của chủ quán như sửa thực đơn, voucher, báo cáo) chưa ghi ở đây.
 
-    **Cách thử:** xin mã ở `POST /api/v1/auth/otp` (mã 6 số hiện ở cửa sổ chạy server), đăng nhập ở `POST /api/v1/auth/login`, chép `access_token` bấm nút **Authorize** ở trên cùng.
+    **Cách thử:** chạy `node tools/dev-inbox.js` ở một cửa sổ riêng (nhận email thử), xin mã ở `POST /api/v1/auth/otp`, đọc mã 6 số ở cửa sổ hộp thư thử (không hiện trong nhật ký server), đăng nhập ở `POST /api/v1/auth/login`, chép `access_token` bấm nút **Authorize** ở trên cùng.
 
     **Khuôn chung:** thành công `{"data": ...}`; lỗi `{"error": {"code", "message"}}`, `message` bằng tiếng Việt. Tiền là số nguyên đồng, giờ có múi giờ. Danh sách trả đầy đủ một lần, chưa chia trang.
 servers:
@@ -38,9 +38,12 @@ paths:
       tags: [Đăng nhập]
       summary: Gửi mã 6 số qua email (việc 1)
       description: |
-        Ai cũng gọi được. Luôn trả `sent: true` dù email đã có tài khoản hay chưa.
-        Mã sống 5 phút, xin lại cách ít nhất 60 giây.
-        **Hiện chưa gửi email thật:** khi phát triển, mã được in ra cửa sổ chạy server.
+        Ai cũng gọi được. Mã 6 số sinh ngẫu nhiên, chỉ lưu bản băm, sống 5 phút; xin mã mới thì mã cũ hết dùng được.
+
+        **Luôn trả cùng một câu** (200) dù email sai dạng, đã có tài khoản hay chưa, để không ai dò được email nào có tài khoản.
+
+        **Giới hạn: mỗi email và mỗi IP chỉ xin được 5 lần / 15 phút.** Quá thì 429 kèm header `Retry-After`.
+        Đếm theo IP nằm trong bộ nhớ server (tắt server là đếm lại); đếm theo email nằm trong cơ sở dữ liệu.
       requestBody:
         required: true
         content:
@@ -52,27 +55,28 @@ paths:
                 email: { type: string, example: lan@example.com, description: "Chữ hoa, dấu cách thừa được tự bỏ" }
       responses:
         '200':
-          description: Đã tạo mã
+          description: Cùng một câu cho mọi email
           content:
             application/json:
-              example: { data: { sent: true } }
-        '400':
-          description: "`INVALID_EMAIL`: email sai dạng."
-          content:
-            application/json:
-              example: { error: { code: INVALID_EMAIL, message: "Email chưa đúng dạng, bạn kiểm tra lại nhé.", fields: { email: Email chưa đúng dạng. } } }
+              example: { data: { message: "Nếu email hợp lệ, mã đã được gửi." } }
         '429':
-          description: "`OTP_TOO_MANY`: vừa xin mã, chưa đủ 60 giây."
+          description: "`OTP_TOO_MANY`: xin quá 5 lần trong 15 phút (theo email hoặc theo IP)."
+          headers:
+            Retry-After:
+              description: Số giây phải chờ
+              schema: { type: integer }
           content:
             application/json:
-              example: { error: { code: OTP_TOO_MANY, message: "Bạn vừa xin mã, đợi 60 giây rồi xin lại nhé." } }
+              example: { error: { code: OTP_TOO_MANY, message: "Bạn xin mã quá nhiều lần. Hãy thử lại sau 15 phút.", retry_after_seconds: 899 } }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/v1/auth/login:
     post:
       tags: [Đăng nhập]
       summary: Đăng nhập bằng mã 6 số (việc 2)
-      description: Email chưa có tài khoản thì tạo mới với vai trò khách (customer). Sai 5 lần thì mã bị khóa, phải xin mã mới.
+      description: |
+        Email chưa có tài khoản thì tạo mới với vai trò khách (customer). Trả vé ngắn (15 phút) và vé dài (30 ngày, chỉ lưu bản băm).
+        **Sai 5 lần thì mã bị hủy**: nhập đúng sau đó cũng không vào được, phải xin mã mới.
       requestBody:
         required: true
         content:
@@ -106,17 +110,21 @@ paths:
                 het_han:
                   value: { error: { code: OTP_EXPIRED, message: "Mã đã hết hạn hoặc đã dùng rồi, bạn xin mã mới nhé." } }
         '429':
-          description: "`OTP_LOCKED`: sai quá nhiều lần."
+          description: "`OTP_LOCKED`: sai lần thứ 5, mã đã bị hủy (và cả các lần nhập sau đó)."
           content:
             application/json:
-              example: { error: { code: OTP_LOCKED, message: "Bạn nhập sai quá nhiều lần, hãy xin mã mới." } }
+              example: { error: { code: OTP_LOCKED, message: "Bạn nhập sai quá nhiều lần, mã đã bị hủy. Hãy xin mã mới." } }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/v1/auth/refresh:
     post:
       tags: [Đăng nhập]
-      summary: Đổi thẻ làm mới lấy cặp thẻ mới (việc 3)
-      description: Mỗi thẻ làm mới chỉ dùng được một lần; thẻ cũ bị thu hồi ngay.
+      summary: Đổi vé dài lấy cặp vé mới (việc 3)
+      description: |
+        Mỗi lần đổi cấp cặp vé mới và thu hồi vé dài cũ; mỗi vé dài chỉ dùng được một lần.
+
+        **Vé dài đã thu hồi mà bị dùng lại** (dấu hiệu bị lộ vé) thì trả 401 và **thu hồi mọi phiên của người đó**, kể cả vé mới.
+        Vé ngắn đã cấp vẫn dùng được tới khi hết 15 phút.
       requestBody:
         required: true
         content:
@@ -137,7 +145,7 @@ paths:
                   data: { $ref: '#/components/schemas/Session' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401':
-          description: "`REFRESH_INVALID`: thẻ sai, hết hạn hoặc đã thu hồi, phải đăng nhập lại."
+          description: "`REFRESH_INVALID`: vé sai, hết hạn hoặc đã thu hồi (dùng lại vé đã thu hồi còn thu hồi mọi phiên), phải đăng nhập lại."
           content:
             application/json:
               example: { error: { code: REFRESH_INVALID, message: "Phiên đăng nhập đã hết hạn, bạn đăng nhập lại nhé." } }
@@ -299,9 +307,10 @@ paths:
       tags: [Đơn của khách]
       summary: Danh sách đơn của tôi (việc 9)
       description: |
-        Chỉ khách (customer). Toàn bộ đơn của khách, mặc định mới nhất trước, trả đầy đủ một lần.
+        Chỉ khách (customer). Đơn của khách, mặc định mới nhất trước, **chia trang** (mặc định 20 đơn, tối đa 100).
         App tự chia "đang xử lý" và "lịch sử" theo `status`, hoặc nhờ server lọc bằng `status`.
-        Chỉ nhận `status` và `sort`; tên lạ hoặc giá trị lạ bị từ chối (400).
+        Chỉ nhận `status`, `sort`, `page`, `limit`; tên lạ hoặc giá trị lạ bị từ chối (400).
+        `meta.total` đếm **sau khi lọc**. Xin trang quá cuối thì trả `data` rỗng (200), `has_next: false`.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: status
@@ -312,6 +321,14 @@ paths:
           in: query
           description: Theo giờ đặt.
           schema: { type: string, enum: [newest, oldest], default: newest }
+        - name: page
+          in: query
+          description: Trang cần lấy.
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: limit
+          in: query
+          description: Số đơn mỗi trang. Xin quá 100 thì báo lỗi.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
       responses:
         '200':
           description: Danh sách (rỗng nếu chưa có đơn)
@@ -323,11 +340,18 @@ paths:
                   data:
                     type: array
                     items: { $ref: '#/components/schemas/OrderSummary' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
         '400':
           description: "`VALIDATION_FAILED`: tên lọc lạ hoặc giá trị lạ; từng ô sai ở `fields`."
           content:
             application/json:
-              example: { error: { code: VALIDATION_FAILED, message: "Cách lọc hoặc sắp xếp chưa đúng, bạn kiểm tra lại nhé.", fields: { status: "Giá trị chưa đúng. Chỉ nhận: awaiting_payment, awaiting_accept, preparing, ready, cancelled." } } }
+              examples:
+                qua_100:
+                  summary: Xin quá 100 đơn mỗi trang
+                  value: { error: { code: VALIDATION_FAILED, message: "Cách lọc hoặc sắp xếp chưa đúng, bạn kiểm tra lại nhé.", fields: { limit: "Mỗi trang tối đa 100 đơn, bạn xin ít hơn nhé." } } }
+                trang_thai_la:
+                  summary: Trạng thái lạ
+                  value: { error: { code: VALIDATION_FAILED, message: "Cách lọc hoặc sắp xếp chưa đúng, bạn kiểm tra lại nhé.", fields: { status: "Giá trị chưa đúng. Chỉ nhận: awaiting_payment, awaiting_accept, preparing, ready, cancelled." } } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '500': { $ref: '#/components/responses/ServerError' }
@@ -475,7 +499,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: "`access_token` lấy từ `POST /api/v1/auth/login`. Sống 30 phút."
+      description: "`access_token` (vé ngắn) lấy từ `POST /api/v1/auth/login`. Sống 15 phút; hết hạn thì đổi bằng `refresh_token` ở `POST /api/v1/auth/refresh`."
 
   parameters:
     OrderId:
@@ -530,9 +554,9 @@ components:
     Session:
       type: object
       properties:
-        access_token: { type: string, description: "Thẻ đăng nhập, gửi ở header Authorization" }
-        refresh_token: { type: string, description: "Thẻ làm mới, dùng một lần" }
-        expires_in: { type: integer, example: 1800, description: Số giây thẻ đăng nhập còn sống }
+        access_token: { type: string, description: "Vé ngắn, sống 15 phút, gửi ở header Authorization" }
+        refresh_token: { type: string, description: "Vé dài, sống 30 ngày, dùng một lần rồi đổi lấy cặp mới; server chỉ lưu bản băm" }
+        expires_in: { type: integer, example: 900, description: Số giây vé ngắn còn sống }
         user: { $ref: '#/components/schemas/User' }
 
     User:
@@ -651,6 +675,16 @@ components:
         total_amount: { type: integer }
         pickup_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
+
+    PageMeta:
+      type: object
+      description: Thông tin trang kèm danh sách.
+      properties:
+        page: { type: integer, example: 2, description: Đang ở trang mấy }
+        limit: { type: integer, example: 20, description: Mỗi trang bao nhiêu đơn }
+        total: { type: integer, example: 45, description: Tổng số đơn sau khi lọc }
+        total_pages: { type: integer, example: 3, description: Tổng số trang (0 nếu không có đơn) }
+        has_next: { type: boolean, description: Còn trang sau không }
 
     Reorder:
       type: object

@@ -1,10 +1,11 @@
 // Nhận và kiểm: đọc cách lọc và sắp xếp trong địa chỉ (?category_id=2&sort=price).
 // Chỉ nhận đúng các cách đã khai báo. Tên lạ hoặc giá trị lạ đều bị từ chối bằng câu tiếng Việt.
+import { pagination } from '../logic/rules.js';
 import { validationFailed } from './errors.js';
 
 const MAX_INT = 2147483647;
 
-// spec: { tên: { type: 'int' } | { type: 'text', max } | { type: 'enum', values: [...] } }
+// spec: { tên: { type: 'int', max?, invalid?, tooBig? } | { type: 'text', max } | { type: 'enum', values: [...] } }
 // Trả về { tên: giá trị } cho các tên có gửi; tên không gửi thì không có trong kết quả.
 export function parseQuery(query, spec) {
   const allowed = Object.keys(spec);
@@ -25,8 +26,11 @@ export function parseQuery(query, spec) {
     }
     const rule = spec[key];
     if (rule.type === 'int') {
-      if (!/^\d{1,10}$/.test(raw) || Number(raw) < 1 || Number(raw) > MAX_INT) {
-        fields[key] = 'Phải là một số nguyên dương.';
+      const invalid = rule.invalid ?? 'Phải là một số nguyên dương.';
+      if (!/^\d{1,10}$/.test(raw) || Number(raw) < 1) {
+        fields[key] = invalid;
+      } else if (Number(raw) > (rule.max ?? MAX_INT)) {
+        fields[key] = rule.tooBig ?? invalid;
       } else {
         out[key] = Number(raw);
       }
@@ -57,10 +61,22 @@ export const MENU_QUERY = {
   order: { type: 'enum', values: ['asc', 'desc'] },
 };
 
-// Đơn của khách: ?status=preparing&sort=oldest
+// Đơn của khách: ?status=preparing&sort=oldest&page=2&limit=20
 export const ORDERS_QUERY = {
   status: { type: 'enum', values: ['awaiting_payment', 'awaiting_accept', 'preparing', 'ready', 'cancelled'] },
   sort: { type: 'enum', values: ['newest', 'oldest'] },
+  page: {
+    type: 'int',
+    max: pagination.max_page,
+    invalid: 'Số trang phải là số nguyên từ 1 trở lên.',
+    tooBig: 'Số trang quá lớn.',
+  },
+  limit: {
+    type: 'int',
+    max: pagination.max_limit,
+    invalid: `Số đơn mỗi trang phải là số nguyên từ 1 đến ${pagination.max_limit}.`,
+    tooBig: `Mỗi trang tối đa ${pagination.max_limit} đơn, bạn xin ít hơn nhé.`,
+  },
 };
 
 export function parseMenuQuery(query) {
@@ -78,5 +94,10 @@ export function parseMenuQuery(query) {
 
 export function parseOrdersQuery(query) {
   const parsed = parseQuery(query, ORDERS_QUERY);
-  return { status: parsed.status ?? null, newestFirst: (parsed.sort ?? 'newest') === 'newest' };
+  return {
+    status: parsed.status ?? null,
+    newestFirst: (parsed.sort ?? 'newest') === 'newest',
+    page: parsed.page ?? 1,
+    limit: parsed.limit ?? pagination.default_limit,
+  };
 }
