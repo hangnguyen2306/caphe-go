@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Màn 7. Theo dõi đơn: hình phác</title>
+<style>
+*{box-sizing:border-box}
+body{margin:24px;font:14px/1.35 Arial,Helvetica,sans-serif;color:#000;background:#fff}
+h1{font-size:18px;margin:0 0 4px}
+.gioithieu{color:#444;margin:0 0 20px;max-width:760px}
+.hang{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.man{width:360px}
+.tenman{font-weight:bold;margin:0 0 8px}
+.phone{width:360px;height:720px;border:3px solid #888;border-radius:20px;background:#fff;overflow:hidden;display:flex;flex-direction:column;padding-bottom:12px}
+.k{position:relative;border:1px solid #999;margin:12px 14px 0;padding:8px;background:#fff}
+.k.co{border-style:dashed}
+.n{position:absolute;left:-9px;top:-10px;width:20px;height:20px;border-radius:50%;background:#000;color:#fff;font:bold 12px/20px Arial;text-align:center}
+small{color:#444;font-size:12px}
+.ngang{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.chia{display:flex;gap:8px}
+.chia>*{flex:1}
+.o{border:1px solid #999;padding:6px 8px;background:#fff}
+.o.mo{background:#eee;color:#555}
+.an{border:1px solid #999;background:#eee;text-align:center;color:#555;display:flex;align-items:center;justify-content:center}
+.btn{background:#000;color:#fff;text-align:center;padding:10px 8px;font-weight:bold}
+.btn.phu{background:#fff;color:#000;border:1px solid #000}
+.btn.nho{padding:6px 10px;font-size:13px;display:inline-block}
+.chon{border:1px solid #999;padding:6px 10px;text-align:center;flex:1}
+.chon.da{border:2px solid #000;font-weight:bold}
+.loi{font-size:12px;color:#000;margin-top:4px;font-style:italic}
+.day{margin-top:auto}
+.tab{display:flex}
+.tab>div{flex:1;text-align:center;padding:6px 2px;font-size:12px}
+.tab>div.dang{font-weight:bold;border-top:3px solid #000}
+.dong{border-bottom:1px solid #ccc;padding:6px 0}
+.dong:last-child{border-bottom:0}
+.chuthich{width:360px;margin:14px 0 0;padding-left:22px;font-size:13px}
+.chuthich li{margin:0 0 4px}
+.ghichu{width:360px;margin:8px 0 0;padding:8px;border:1px dashed #999;font-size:12px;color:#222}
+.ghichu b{display:block;margin-bottom:2px}
+</style>
+</head>
+<body>
+<h1>Màn 7. Theo dõi đơn: hình phác (wireframe)</h1>
+<p class="gioithieu">Khách xem đơn đang xử lý và có thể hủy khi quán chưa pha. Nguồn chữ: docs/dac-ta/man-hinh.md. Số trong vòng tròn đen là số khối, đếm từ trên xuống. Ô nét đứt là khối chỉ hiện trong một số trường hợp. Chữ [ĐOÁN] là chỗ tài liệu chưa nói. Đây là hình phác, chưa phải giao diện.</p>
+<div class="hang">
+<div class="man"><p class="tenman">Theo dõi đơn</p><div class="phone"><div class="k"><span class="n">1</span><div class="ngang"><div style="display:flex;gap:10px;align-items:center"><span class="o" style="padding:2px 8px">&lt;</span><b>Theo dõi đơn</b></div></div></div><div class="k"><span class="n">2</span><div class="ngang"><b style="font-size:16px">CG7K2M9</b><small>Kéo xuống để làm mới</small></div></div><div class="k"><span class="n">3</span><div class="chia"><div class="chon" style="font-size:11px;padding:6px 2px">Chờ thanh toán</div><div class="chon da" style="font-size:11px;padding:6px 2px">Chờ nhận</div><div class="chon" style="font-size:11px;padding:6px 2px">Đang pha</div><div class="chon" style="font-size:11px;padding:6px 2px">Đã hủy</div></div><div class="loi">Đơn Đã hủy ghi lý do: khách hủy, hoặc “quá 15 phút chưa chuyển khoản”.</div></div><div class="k"><span class="n">4</span><div class="dong">2 × Cà phê sữa<br><small>size M · đá … · đường …</small></div><div class="dong">1 × Trà đào<br><small>size L · đá … · đường …</small></div></div><div class="k"><span class="n">5</span><div class="ngang"><span>Giờ lấy</span><b>09:30</b></div><div class="ngang"><span>Cách trả</span><b>Chuyển khoản VietQR</b></div><div class="ngang"><span>Tổng tiền</span><b>93.000 đ</b></div></div><div class="k co"><span class="n">6</span><div class="chia" style="align-items:center"><div class="an" style="height:84px;flex:none;width:84px">Mã QR</div><div>Còn lại<br><b style="font-size:18px">14:32</b><br><small>đếm lùi 15 phút [ĐOÁN]</small></div></div></div><div class="day"><div class="k co"><span class="n">7</span><div class="btn phu">Hủy đơn</div></div></div></div><ol class="chuthich"><li><b>Thanh trên</b>: nút quay lại và tên màn</li><li><b>Mã đơn</b>: kéo xuống để làm mới</li><li><b>Trạng thái</b>: Chờ thanh toán, Chờ nhận, Đang pha, Đã hủy; trạng thái hiện tại vẽ viền đen đậm. Đơn Đã hủy ghi lý do</li><li><b>Các món và tùy chọn</b>: size, đá, đường, số lượng</li><li><b>Giờ lấy, cách trả, tổng tiền</b>: tổng tiền lấy từ máy chủ</li><li><b>Mã QR và đồng hồ 15 phút</b>: chỉ hiện cho đơn VietQR đang Chờ thanh toán [ĐOÁN: đặt ở màn này]</li><li><b>Nút “Hủy đơn”</b>: chỉ hiện khi quán chưa pha</li></ol><div class="ghichu"><b>Ghi chú</b><div>• Mất mạng: hiện dữ liệu lần cuối kèm dòng “Chưa cập nhật”.</div><div>• Các trạng thái sau Đang pha (xong, đã lấy) chưa có, xem mục “Để sau” của use-case.</div></div></div>
+</div>
+</body>
+</html>

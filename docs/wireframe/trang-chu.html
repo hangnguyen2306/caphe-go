@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Màn 3. Trang chủ: hình phác</title>
+<style>
+*{box-sizing:border-box}
+body{margin:24px;font:14px/1.35 Arial,Helvetica,sans-serif;color:#000;background:#fff}
+h1{font-size:18px;margin:0 0 4px}
+.gioithieu{color:#444;margin:0 0 20px;max-width:760px}
+.hang{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.man{width:360px}
+.tenman{font-weight:bold;margin:0 0 8px}
+.phone{width:360px;height:720px;border:3px solid #888;border-radius:20px;background:#fff;overflow:hidden;display:flex;flex-direction:column;padding-bottom:12px}
+.k{position:relative;border:1px solid #999;margin:12px 14px 0;padding:8px;background:#fff}
+.k.co{border-style:dashed}
+.n{position:absolute;left:-9px;top:-10px;width:20px;height:20px;border-radius:50%;background:#000;color:#fff;font:bold 12px/20px Arial;text-align:center}
+small{color:#444;font-size:12px}
+.ngang{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.chia{display:flex;gap:8px}
+.chia>*{flex:1}
+.o{border:1px solid #999;padding:6px 8px;background:#fff}
+.o.mo{background:#eee;color:#555}
+.an{border:1px solid #999;background:#eee;text-align:center;color:#555;display:flex;align-items:center;justify-content:center}
+.btn{background:#000;color:#fff;text-align:center;padding:10px 8px;font-weight:bold}
+.btn.phu{background:#fff;color:#000;border:1px solid #000}
+.btn.nho{padding:6px 10px;font-size:13px;display:inline-block}
+.chon{border:1px solid #999;padding:6px 10px;text-align:center;flex:1}
+.chon.da{border:2px solid #000;font-weight:bold}
+.loi{font-size:12px;color:#000;margin-top:4px;font-style:italic}
+.day{margin-top:auto}
+.tab{display:flex}
+.tab>div{flex:1;text-align:center;padding:6px 2px;font-size:12px}
+.tab>div.dang{font-weight:bold;border-top:3px solid #000}
+.dong{border-bottom:1px solid #ccc;padding:6px 0}
+.dong:last-child{border-bottom:0}
+.chuthich{width:360px;margin:14px 0 0;padding-left:22px;font-size:13px}
+.chuthich li{margin:0 0 4px}
+.ghichu{width:360px;margin:8px 0 0;padding:8px;border:1px dashed #999;font-size:12px;color:#222}
+.ghichu b{display:block;margin-bottom:2px}
+</style>
+</head>
+<body>
+<h1>Màn 3. Trang chủ: hình phác (wireframe)</h1>
+<p class="gioithieu">Màn đầu tiên khách thấy sau khi đăng nhập; là chỗ xem thực đơn. Nguồn chữ: docs/dac-ta/man-hinh.md. Số trong vòng tròn đen là số khối, đếm từ trên xuống. Ô nét đứt là khối chỉ hiện trong một số trường hợp. Chữ [ĐOÁN] là chỗ tài liệu chưa nói. Đây là hình phác, chưa phải giao diện.</p>
+<div class="hang">
+<div class="man"><p class="tenman">Trang chủ</p><div class="phone"><div class="k"><span class="n">1</span><div class="ngang"><div><b style="font-size:16px">CàPhê Go</b><br><small>Đặt trước, lấy liền</small></div><div class="o" style="text-align:center;font-size:12px">Giỏ [ĐOÁN]<br>(2)</div></div></div><div class="k"><span class="n">2</span><b>Mở cửa 6:30 – 21:00</b><br>Địa chỉ quán: 123 Đường Mẫu, Phường Mẫu, TP. Hồ Chí Minh <small>(địa chỉ giả)</small></div><div class="k co"><span class="n">3</span><div class="ngang"><span>Đơn đang xử lý [ĐOÁN]: <b>CG7K2M9</b> · Chờ nhận</span><span>&gt;</span></div></div><div class="k"><span class="n">4</span><div class="chia"><div class="o" style="padding:6px"><div class="an" style="height:64px;margin-bottom:6px">Ảnh [ĐOÁN]</div><b>Cà phê sữa</b><br>29.000 đ</div><div class="o" style="padding:6px"><div class="an" style="height:64px;margin-bottom:6px">Ảnh [ĐOÁN]</div><b>Bạc xỉu</b><br>32.000 đ</div></div><div class="chia" style="margin-top:8px"><div class="o" style="padding:6px"><div class="an" style="height:64px;margin-bottom:6px">Ảnh [ĐOÁN]</div><b>Trà đào</b><br>35.000 đ</div><div class="o" style="padding:6px"><div class="an" style="height:64px;margin-bottom:6px">Ảnh [ĐOÁN]</div><b>Bánh mì</b><br>27.000 đ</div></div></div><div class="day"><div class="k" style="margin-bottom:0"><span class="n">5</span><div class="tab"><div class="dang">Trang chủ</div><div>Lịch sử</div><div>Điểm</div><div>Hồ sơ</div></div></div></div></div><ol class="chuthich"><li><b>Thanh trên</b>: tên quán “CàPhê Go”, dòng “Đặt trước, lấy liền”, nút giỏ hàng ở góc trên kèm số món trong giỏ [ĐOÁN]</li><li><b>Thông tin quán</b>: giờ mở cửa “6:30 – 21:00”, địa chỉ quán (cần hỏi chủ quán; địa chỉ hiện nay là địa chỉ giả)</li><li><b>Đơn đang xử lý [ĐOÁN]</b>: chỉ hiện khi khách có đơn chưa xong; bấm để mở màn Theo dõi đơn</li><li><b>Danh sách món</b>: mỗi món: ảnh hoặc khối màu [ĐOÁN], tên, giá. Món hết thì không hiện. Bấm vào một món để mở Chi tiết món</li><li><b>Thanh 4 tab dưới đáy</b>: Trang chủ, Lịch sử, Điểm, Hồ sơ</li></ol><div class="ghichu"><b>Ghi chú</b><div>• Mất mạng: thay danh sách món bằng chữ “Chưa kết nối được máy chủ” và nút Thử lại; không hiện thực đơn cũ.</div><div>• Giá hiện dạng 29.000 đ, là số máy chủ trả về.</div></div></div>
+</div>
+</body>
+</html>

@@ -32,4 +32,4 @@ Chọn **A**: Flutter, Node.js 22 + Express, PostgreSQL 16, chạy bằng Docker
 
 ## Điều cần xem lại
 
-Chủ dự án ban đầu chốt Node.js 20. Node.js 20 đã hết hỗ trợ từ 30/4/2026, và mã hiện có cần Node.js từ 22.9, nên ADR này ghi Node.js 22. Cần chủ dự án xác nhận. Về sau, nâng phiên bản Node.js trước khi bản đang dùng hết hỗ trợ.
+Chủ dự án ban đầu chốt Node.js 20. Node.js 20 đã hết hỗ trợ từ 30/4/2026, và mã hiện có cần Node.js từ 22.9, nên ADR này ghi Node.js 22. Ngày 17/12/2026, khi viết `api/Dockerfile`, chủ dự án đã xác nhận dùng Node.js 22 (image `node:22-alpine`). Về sau, nâng phiên bản Node.js trước khi bản đang dùng hết hỗ trợ.
