@@ -1,5 +1,6 @@
-# Cơ sở dữ liệu cho CàPhê Go. Chạy: docker compose up -d --wait
-# Tên đăng nhập, mật khẩu, tên database lấy từ file .env (mẫu ở .env.example).
+# Cơ sở dữ liệu và API của CàPhê Go. Chạy: docker compose up -d --build --wait
+# Tên đăng nhập, mật khẩu, tên database lấy từ file .env (mẫu ở .env.example);
+# biến của API lấy từ api/.env (mẫu ở api/.env.example).
 name: caphego
 
 services:
@@ -36,6 +37,30 @@ services:
       # Mở http://localhost:8080 trên máy này.
       - "127.0.0.1:8080:8080"
     depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    # Dựng từ api/Dockerfile (Node 22, chạy bằng user node, có HEALTHCHECK gọi /api/v1/health).
+    build: ./api
+    image: caphego-api
+    container_name: caphego-api
+    restart: unless-stopped
+    # Mọi biến của API (AUTH_SECRET, SMTP_*...) đọc từ api/.env; không ghi giá trị vào file này.
+    env_file: ./api/.env
+    environment:
+      # Ghi đè DATABASE_URL của api/.env (trỏ 127.0.0.1, chỉ đúng khi chạy thẳng trên máy).
+      # Trong mạng của Compose, cơ sở dữ liệu tên là "db". Chỉ ghi TÊN biến; giá trị lấy từ .env
+      # ở thư mục gốc. Mật khẩu app_api không được có ký tự đặc biệt của địa chỉ (@ : / % # ?).
+      DATABASE_URL: postgres://app_api:${APP_API_PASSWORD:?Thiếu APP_API_PASSWORD trong .env}@db:5432/${POSTGRES_DB}
+      # Cố định để khớp cổng mở bên dưới và HEALTHCHECK của image.
+      HOST: 0.0.0.0
+      PORT: "3000"
+    ports:
+      # Mở cho cả máy ảo Android (10.0.2.2) và điện thoại cùng mạng, như khi chạy npm run dev.
+      - "3000:3000"
+    depends_on:
+      # Chỉ bật api khi db đã qua healthcheck (pg_isready).
       db:
         condition: service_healthy
 

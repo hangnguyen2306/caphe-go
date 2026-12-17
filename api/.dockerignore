@@ -1,0 +1,22 @@
+# Những thứ KHÔNG gửi vào lúc build image (docker build) của API.
+
+# Thư viện: image tự cài bằng npm ci, không chép bản trên máy (có thể khác hệ điều hành).
+node_modules
+
+# Kiểm thử và báo cáo độ phủ: không cần khi chạy.
+tests
+coverage
+
+# Bí mật: truyền lúc chạy (docker run --env-file / Compose), không bao giờ nằm trong image.
+.env
+.env.*
+firebase-key.json
+*.pem
+*.key
+
+# Rác khi phát triển và chính các file Docker.
+npm-debug.log*
+.git
+.gitignore
+Dockerfile
+.dockerignore
