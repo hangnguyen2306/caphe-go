@@ -15,6 +15,15 @@ export function createRateLimiter({ max, windowSeconds, now = () => Date.now() }
   }
 
   return {
+    // Chỉ xem còn được hay không, KHÔNG tính thêm lần nào. Trả { ok: true } hoặc { ok: false, retryAfterSeconds }.
+    peek(key) {
+      const nowMs = now();
+      const list = prune(key, nowMs);
+      if (list.length < max) return { ok: true };
+      const freeAt = list[list.length - max] + windowSeconds * 1000;
+      return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((freeAt - nowMs) / 1000)) };
+    },
+
     // Tính một lần xin. Trả { ok: true } hoặc { ok: false, retryAfterSeconds }. Bị từ chối thì KHÔNG tính thêm.
     hit(key) {
       const nowMs = now();

@@ -42,3 +42,17 @@ export async function findOptionsOfProducts(productIds, db = pool) {
   );
   return rows;
 }
+
+// Một món còn bán theo số món, cùng luật "còn bán" như findSellableProducts
+// (món bật is_visible VÀ nhóm bật is_active). Món ẩn, nhóm tắt hoặc không có món thì trả null.
+export async function findSellableProductById(productId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.category_id, p.name, p.description, p.base_price, p.image_url,
+            c.name AS category_name
+       FROM products p
+       JOIN categories c ON c.id = p.category_id
+      WHERE p.id = $1 AND p.is_visible AND c.is_active`,
+    [productId],
+  );
+  return rows[0] ?? null;
+}

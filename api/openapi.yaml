@@ -218,6 +218,38 @@ paths:
               example: { error: { code: VALIDATION_FAILED, message: "Cách lọc hoặc sắp xếp chưa đúng, bạn kiểm tra lại nhé.", fields: { sort: "Giá trị chưa đúng. Chỉ nhận: price, name." } } }
         '500': { $ref: '#/components/responses/ServerError' }
 
+  /api/v1/menu/{id}:
+    get:
+      tags: [Thực đơn]
+      summary: Xem một món (việc 6a)
+      description: |
+        Không cần đăng nhập. Cùng luật "còn bán" với thực đơn: món bật `is_visible` **và** nhóm bật `is_active`;
+        tùy chọn chỉ có khi còn bán. Không nhận tham số lọc hay sắp xếp.
+
+        Món không có thật, **bị ẩn (tạm hết)**, nhóm đã tắt hoặc số món sai dạng đều trả cùng một lỗi 404
+        `PRODUCT_NOT_FOUND`, để không lộ món ẩn.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Số món.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Một món kèm nhóm, tùy chọn và luật của quán
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/ProductDetail' }
+        '404':
+          description: "`PRODUCT_NOT_FOUND`: món không có thật, đang ẩn (tạm hết), nhóm đã tắt, hoặc số món sai dạng."
+          content:
+            application/json:
+              example: { error: { code: PRODUCT_NOT_FOUND, message: "Món này tạm hết hoặc không còn bán." } }
+        '500': { $ref: '#/components/responses/ServerError' }
+
   # ------------------------------------------------------------ Đơn của khách
   /api/v1/orders:
     post:
@@ -248,6 +280,7 @@ paths:
               pickup_at: '2026-12-10T20:30:00+07:00'
               payment_method: cash
               voucher_code: GIAM20K
+              note: Ít ngọt giúp em
               items:
                 - { product_id: 1, size: L, ice: Ít đá, sugar: 50%, quantity: 1 }
       responses:
@@ -356,6 +389,57 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '500': { $ref: '#/components/responses/ServerError' }
 
+  /api/v1/orders/preview:
+    post:
+      tags: [Đơn của khách]
+      summary: Xem trước tiền của giỏ (việc 8a)
+      description: |
+        Chỉ khách (customer). Tính thử giá từng dòng, tạm tính, số tiền giảm của mã giảm giá và tổng,
+        bằng đúng các hàm tính tiền của việc 8. **App không gửi giá** (trường giá nếu có gửi kèm bị bỏ qua).
+        **Không tạo đơn, không khóa dòng và không giữ lượt của voucher.**
+
+        **Giới hạn thử mã:** mỗi khách chỉ được nhập **sai 10 lần trong 15 phút** (số liệu là đề xuất, chưa hỏi chủ quán).
+        Chỉ đếm lần mã sai. Đang bị khóa thì mọi lần gọi có kèm mã bị 429, kể cả mã đúng.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PreviewRequest' }
+            example:
+              voucher_code: GIAM20K
+              items:
+                - { product_id: 4, size: L, ice: Ít đá, sugar: 50%, quantity: 2 }
+      responses:
+        '200':
+          description: Giá từng dòng, tạm tính, số tiền giảm và tổng
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/OrderPreview' }
+        '400':
+          description: "`EMPTY_CART`, `QUANTITY_INVALID`, `OPTION_INVALID` hoặc `VALIDATION_FAILED`."
+          content:
+            application/json:
+              example: { error: { code: QUANTITY_INVALID, message: "Số lượng mỗi món phải từ 1 đến 20.", fields: { "items[0].quantity": "Số lượng mỗi món từ 1 đến 20." } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: "`VOUCHER_INVALID` (mã sai, ngừng, chưa đến ngày, hết hạn, hết lượt) hoặc `PRODUCT_UNAVAILABLE` (có món hết hoặc ẩn, kèm `products`)."
+          content:
+            application/json:
+              example: { error: { code: VOUCHER_INVALID, message: "Mã giảm giá đã hết hạn." } }
+        '429':
+          description: "`VOUCHER_TOO_MANY`: nhập sai mã quá nhiều lần; kèm header `Retry-After` (số giây phải chờ)."
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              example: { error: { code: VOUCHER_TOO_MANY, message: "Bạn nhập sai mã giảm giá quá nhiều lần. Hãy thử lại sau 15 phút.", retry_after_seconds: 899 } }
+        '500': { $ref: '#/components/responses/ServerError' }
+
   /api/v1/orders/{id}:
     get:
       tags: [Đơn của khách]
@@ -440,9 +524,17 @@ paths:
   /api/v1/staff/orders:
     get:
       tags: [Quầy]
-      summary: Đơn chờ nhận (việc 13)
-      description: Nhân viên hoặc chủ quán. Các đơn `awaiting_accept`, xếp theo giờ lấy. Đơn VietQR chưa trả chưa hiện.
+      summary: Đơn của quán (việc 13, lọc trạng thái ở việc 13b)
+      description: |
+        Nhân viên hoặc chủ quán. Xếp theo giờ lấy, đủ món. Đơn VietQR chưa trả chưa hiện.
+        Không gửi `status`: như cũ, chỉ đơn `awaiting_accept`. Đơn `ready` chỉ lấy đơn có giờ lấy hôm nay (giờ Việt Nam).
       security: [{ bearerAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: "Một hoặc nhiều trạng thái, ngăn bằng dấu phẩy. Chỉ nhận: awaiting_accept, preparing, ready."
+          schema: { type: string, example: 'awaiting_accept,preparing,ready' }
       responses:
         '200':
           description: Danh sách đơn đầy đủ món
@@ -454,8 +546,49 @@ paths:
                   data:
                     type: array
                     items: { $ref: '#/components/schemas/Order' }
+        '400':
+          description: "`status` sai (`VALIDATION_FAILED`, câu ở `fields.status`)"
+          content:
+            application/json:
+              example: { error: { code: VALIDATION_FAILED, message: "Cách lọc hoặc sắp xếp chưa đúng, bạn kiểm tra lại nhé.", fields: { status: "Giá trị chưa đúng. Chỉ nhận: awaiting_accept, preparing, ready (nhiều giá trị thì ngăn bằng dấu phẩy)." } } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/v1/orders/{id}/ready:
+    post:
+      tags: [Quầy]
+      summary: Báo đơn xong (việc 14b)
+      description: Nhân viên hoặc chủ quán. `preparing` thành `ready`. Chủ đơn nhận tin qua kênh báo tin trực tiếp.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: "Đơn đã xong (`status: ready`)"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/OrderNotFound' }
+        '409':
+          description: |
+            - `ORDER_ALREADY_READY`: đã báo xong (bấm lại cũng ra lỗi này)
+            - `ORDER_NOT_PREPARING`: đơn chưa được nhận
+            - `ORDER_CANCELLED`: đơn đã bị hủy
+          content:
+            application/json:
+              examples:
+                da_xong:
+                  value: { error: { code: ORDER_ALREADY_READY, message: "Đơn này đã báo xong rồi." } }
+                chua_nhan:
+                  value: { error: { code: ORDER_NOT_PREPARING, message: "Đơn chưa được nhận nên chưa báo xong được." } }
+                da_huy:
+                  value: { error: { code: ORDER_CANCELLED, message: "Đơn đã bị hủy." } }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/v1/orders/{id}/accept:
@@ -493,6 +626,19 @@ paths:
                 chua_tra:
                   value: { error: { code: ORDER_NOT_READY, message: "Đơn chuyển khoản này chưa được thanh toán." } }
         '500': { $ref: '#/components/responses/ServerError' }
+
+  # ---------------------------------------------------------------- Báo tin trực tiếp
+  /api/v1/live:
+    get:
+      tags: [Đơn của khách]
+      summary: "Kênh báo tin trực tiếp: ws://<máy chủ>/api/v1/live (WebSocket, thử bằng app, không bấm Try it out được)"
+      description: |
+        **WebSocket, thử bằng app, không bấm Try it out được.**
+
+        Địa chỉ kết nối: `ws://<máy chủ>:3000/api/v1/live` (bản thật: `wss://`). Cách gửi vé và các tin gửi xuống: xem mục "Báo tin trực tiếp" cuối `docs/api.md`.
+      responses:
+        '101':
+          description: Chuyển sang WebSocket
 
 components:
   securitySchemes:
@@ -596,6 +742,19 @@ components:
             ice: { type: array, items: { $ref: '#/components/schemas/Option' } }
             sugar: { type: array, items: { $ref: '#/components/schemas/Option' } }
 
+    ProductDetail:
+      description: Một món như trong thực đơn, thêm nhóm của món và các luật của quán.
+      allOf:
+        - $ref: '#/components/schemas/Product'
+        - type: object
+          properties:
+            category:
+              type: object
+              properties:
+                id: { type: integer }
+                name: { type: string }
+            rules: { $ref: '#/components/schemas/Rules' }
+
     Option:
       type: object
       properties:
@@ -621,6 +780,7 @@ components:
         pickup_at: { type: string, format: date-time, description: "Giờ lấy, bắt buộc kèm múi giờ (ví dụ +07:00 hoặc Z)" }
         payment_method: { type: string, enum: [cash, vietqr] }
         voucher_code: { type: string, nullable: true, description: Không phân biệt chữ hoa thường }
+        note: { type: string, nullable: true, maxLength: 200, description: "Ghi chú của khách, tối đa 200 ký tự; cắt khoảng trắng hai đầu, bỏ trống là null" }
         items:
           type: array
           minItems: 1
@@ -634,6 +794,34 @@ components:
               ice: { type: string, nullable: true }
               sugar: { type: string, nullable: true }
               quantity: { type: integer, minimum: 1, maximum: 20 }
+
+    PreviewRequest:
+      type: object
+      required: [items]
+      properties:
+        voucher_code: { type: string, nullable: true, description: "Không phân biệt chữ hoa thường; bỏ trống là không dùng mã" }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id: { type: integer }
+              size: { type: string, nullable: true, description: Tên lựa chọn đúng như trong thực đơn; bắt buộc nếu món có }
+              ice: { type: string, nullable: true }
+              sugar: { type: string, nullable: true }
+              quantity: { type: integer, minimum: 1, maximum: 20 }
+
+    OrderPreview:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
+        voucher_code: { type: string, nullable: true, description: "Cách viết trong cơ sở dữ liệu; null nếu không dùng mã" }
+        subtotal_amount: { type: integer, description: Tạm tính (đồng) }
+        discount_amount: { type: integer, description: Số tiền giảm do máy chủ tính (đồng) }
+        total_amount: { type: integer, description: Tổng phải trả (đồng) }
 
     OrderItem:
       type: object
@@ -657,6 +845,7 @@ components:
         pickup_at: { type: string, format: date-time }
         items: { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
         voucher_code: { type: string, nullable: true }
+        note: { type: string, nullable: true, description: Ghi chú của khách (null nếu không ghi) }
         subtotal_amount: { type: integer, description: Tạm tính (đồng) }
         discount_amount: { type: integer }
         total_amount: { type: integer, description: Tổng phải trả = tạm tính trừ giảm }

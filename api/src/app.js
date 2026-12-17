@@ -4,20 +4,24 @@ import swaggerUi from 'swagger-ui-express';
 import { createAuthRouter } from './http/auth.routes.js';
 import { ApiError, errorBody, fromRuleError, isRuleError } from './http/errors.js';
 import { menuRouter } from './http/menu.routes.js';
-import { ordersRouter } from './http/orders.routes.js';
+import { createOrdersRouter } from './http/orders.routes.js';
 import { createRateLimiter } from './logic/rate-limit.js';
 import { authRules } from './logic/rules.js';
 
 // File mô tả API nằm cạnh package.json; trang /docs để trình duyệt tự đọc file này.
 const openapiFile = fileURLToPath(new URL('../openapi.yaml', import.meta.url));
 
-// Các tham số chỉ để bài kiểm tra thay thế: otpIpLimiter (bộ giới hạn xin mã theo IP), sendEmail (cách gửi email).
+// Các tham số chỉ để bài kiểm tra thay thế: otpIpLimiter (bộ giới hạn xin mã theo IP), sendEmail (cách gửi email),
+// voucherLimiter (bộ giới hạn nhập sai mã giảm giá), transaction (cách chạy giao dịch khi hủy, nhận đơn).
+// Kênh báo tin trực tiếp (WebSocket) gắn vào máy chủ HTTP sau khi listen: xem attachLiveChannel ở http/live.js.
 export function createApp({
   otpIpLimiter = createRateLimiter({
     max: authRules.otp_request_max,
     windowSeconds: authRules.otp_request_window_seconds,
   }),
   sendEmail,
+  voucherLimiter,
+  transaction,
 } = {}) {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
@@ -31,7 +35,7 @@ export function createApp({
 
   app.use('/api/v1', createAuthRouter({ otpIpLimiter, sendEmail }));
   app.use('/api/v1', menuRouter);
-  app.use('/api/v1', ordersRouter);
+  app.use('/api/v1', createOrdersRouter({ voucherLimiter, transaction }));
 
   // Địa chỉ không có thật.
   app.use((req, res) => {

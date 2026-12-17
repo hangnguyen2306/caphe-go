@@ -18,6 +18,7 @@ export function toOrderView(order, items) {
       line_amount: i.line_amount,
     })),
     voucher_code: order.voucher_code,
+    note: order.note ?? null,
     subtotal_amount: order.subtotal_amount,
     discount_amount: order.discount_amount,
     total_amount: order.total_amount,
@@ -50,6 +51,7 @@ export function isSameRequest(order, items, request) {
     order.payment_method === request.payment_method &&
     order.pickup_at.getTime() === request.pickup_at.getTime() &&
     (order.voucher_code ?? '').toUpperCase() === (request.voucher_code ?? '').toUpperCase() &&
+    (order.note ?? '') === (request.note ?? '') &&
     stored.length === sent.length &&
     stored.every((key, n) => key === sent[n])
   );

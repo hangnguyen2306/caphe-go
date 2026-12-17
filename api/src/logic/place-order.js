@@ -69,6 +69,7 @@ async function createOrder(userId, request, now, db) {
       subtotal_amount: subtotal,
       total_amount: subtotal - voucher.discount_amount,
       payment_deadline_at: isVietqr ? new Date(now.getTime() + rules.payment_timeout_minutes * 60 * 1000) : null,
+      note: request.note ?? null,
     },
     db,
   );

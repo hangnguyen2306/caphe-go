@@ -34,6 +34,15 @@ export function parseQuery(query, spec) {
       } else {
         out[key] = Number(raw);
       }
+    } else if (rule.type === 'enum-list') {
+      // Nhiều giá trị trong MỘT tham số, ngăn bằng dấu phẩy: ?status=awaiting_accept,preparing
+      const values = raw.split(',').map((v) => v.trim());
+      const wrong = values.filter((v) => !rule.values.includes(v));
+      if (raw.trim() === '' || wrong.length > 0) {
+        fields[key] = `Giá trị chưa đúng. Chỉ nhận: ${rule.values.join(', ')} (nhiều giá trị thì ngăn bằng dấu phẩy).`;
+      } else {
+        out[key] = [...new Set(values)];
+      }
     } else if (rule.type === 'enum') {
       if (!rule.values.includes(raw)) {
         fields[key] = `Giá trị chưa đúng. Chỉ nhận: ${rule.values.join(', ')}.`;
@@ -78,6 +87,16 @@ export const ORDERS_QUERY = {
     tooBig: `Mỗi trang tối đa ${pagination.max_limit} đơn, bạn xin ít hơn nhé.`,
   },
 };
+
+// Đơn của quầy: ?status=awaiting_accept,preparing,ready. Không có awaiting_payment (đơn VietQR chưa trả
+// không hiện ở quầy) và cancelled.
+export const STAFF_ORDERS_QUERY = {
+  status: { type: 'enum-list', values: ['awaiting_accept', 'preparing', 'ready'] },
+};
+
+export function parseStaffOrdersQuery(query) {
+  return { statuses: parseQuery(query, STAFF_ORDERS_QUERY).status ?? ['awaiting_accept'] };
+}
 
 export function parseMenuQuery(query) {
   const parsed = parseQuery(query, MENU_QUERY);

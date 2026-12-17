@@ -2,8 +2,9 @@
 import { inReadSnapshot } from '../data/db.js';
 import {
   countOrdersOfUser, findAvailableOptions, findItemsOfOrder, findItemsOfOrders, findOrderById, findProductsByIds,
-  listOrdersByStatus, listOrdersOfUser,
+  listOrdersForCounter, listOrdersOfUser,
 } from '../data/orders.js';
+import { vietnamDayRange } from './pickup.js';
 import { toOrderSummary, toOrderView } from './order-view.js';
 import { buildPageMeta } from './pagination.js';
 import { groupOptions } from './pricing.js';
@@ -28,9 +29,11 @@ export async function getOrder(user, orderId) {
   return toOrderView(order, await findItemsOfOrder(order.id));
 }
 
-// Việc 13: đơn Chờ nhận, xếp theo giờ lấy, đủ món và tùy chọn.
-export async function listWaitingOrders() {
-  const orders = await listOrdersByStatus('awaiting_accept');
+// Việc 13 (và 13b): đơn của quầy, xếp theo giờ lấy, đủ món và tùy chọn. Không gửi trạng thái thì
+// như cũ: chỉ đơn Chờ nhận. Đơn Đã xong chỉ lấy đơn có giờ lấy hôm nay (giờ Việt Nam).
+export async function listWaitingOrders(statuses = ['awaiting_accept'], now = new Date()) {
+  const today = vietnamDayRange(now);
+  const orders = await listOrdersForCounter(statuses, today.start, today.end);
   const items = await findItemsOfOrders(orders.map((o) => o.id));
   return orders.map((o) => toOrderView(o, items.filter((i) => i.order_id === o.id)));
 }

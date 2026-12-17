@@ -41,7 +41,20 @@ export async function lockVoucherByCode(code, db) {
        FROM vouchers WHERE upper(voucher_code) = upper($1) FOR UPDATE`,
     [code],
   );
-  const voucher = rows[0] ?? null;
+  return withUsedCount(rows[0] ?? null, db);
+}
+
+// Như lockVoucherByCode nhưng KHÔNG khóa dòng: dùng để xem trước tiền, không giữ lượt nào của voucher.
+export async function findVoucherByCode(code, db = pool) {
+  const { rows } = await db.query(
+    `SELECT id, voucher_code, discount_type, discount_value, starts_at, ends_at, max_uses, is_active
+       FROM vouchers WHERE upper(voucher_code) = upper($1)`,
+    [code],
+  );
+  return withUsedCount(rows[0] ?? null, db);
+}
+
+async function withUsedCount(voucher, db) {
   if (!voucher) return { voucher: null, usedCount: 0 };
   const count = await db.query('SELECT count(*)::int AS used FROM orders WHERE voucher_id = $1', [voucher.id]);
   return { voucher, usedCount: count.rows[0].used };
@@ -51,13 +64,13 @@ export async function insertOrder(o, db) {
   const { rows } = await db.query(
     `INSERT INTO orders (order_code, user_id, voucher_id, voucher_code, voucher_discount_type, voucher_discount_value,
                          request_id, status, payment_method, pickup_at,
-                         subtotal_amount, discount_amount, total_amount, payment_deadline_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                         subtotal_amount, discount_amount, total_amount, payment_deadline_at, note)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
      RETURNING *`,
     [
       o.order_code, o.user_id, o.voucher_id, o.voucher_code, o.voucher_discount_type, o.voucher_discount_value,
       o.request_id, o.status, o.payment_method, o.pickup_at,
-      o.subtotal_amount, o.discount_amount, o.total_amount, o.payment_deadline_at,
+      o.subtotal_amount, o.discount_amount, o.total_amount, o.payment_deadline_at, o.note ?? null,
     ],
   );
   return rows[0];
@@ -121,13 +134,26 @@ export async function countOrdersOfUser(userId, status = null, db = pool) {
   return rows[0].total;
 }
 
-// Đơn Chờ nhận, xếp theo giờ lấy.
-export async function listOrdersByStatus(status, db = pool) {
+// Đơn của quầy ở các trạng thái `statuses`, xếp theo giờ lấy. Riêng đơn Đã xong (`ready`) chỉ lấy
+// đơn có giờ lấy trong [readyFrom, readyTo): chưa có trạng thái "đã giao" nên đơn xong cũ sẽ nằm mãi.
+export async function listOrdersForCounter(statuses, readyFrom, readyTo, db = pool) {
   const { rows } = await db.query(
-    'SELECT * FROM orders WHERE status = $1 ORDER BY pickup_at, id',
-    [status],
+    `SELECT * FROM orders
+      WHERE status = ANY($1::text[])
+        AND (status <> 'ready' OR (pickup_at >= $2 AND pickup_at < $3))
+      ORDER BY pickup_at, id`,
+    [statuses, readyFrom, readyTo],
   );
   return rows;
+}
+
+// Đang pha -> Đã xong.
+export async function markOrderReady(id, db) {
+  const { rows } = await db.query(
+    `UPDATE orders SET status = 'ready', updated_at = now() WHERE id = $1 RETURNING *`,
+    [id],
+  );
+  return rows[0];
 }
 
 export async function findItemsOfOrders(orderIds, db = pool) {

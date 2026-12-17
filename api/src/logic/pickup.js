@@ -9,6 +9,12 @@ function toMs(hhmm) {
   return (h * 60 + m) * 60 * 1000;
 }
 
+// Khoảng thời gian của HÔM NAY theo giờ Việt Nam: { start, end } (start tính, end không tính).
+export function vietnamDayRange(now) {
+  const startVn = Math.floor((now.getTime() + VN_OFFSET_MS) / DAY_MS) * DAY_MS;
+  return { start: new Date(startVn - VN_OFFSET_MS), end: new Date(startVn - VN_OFFSET_MS + DAY_MS) };
+}
+
 // Trả về nếu hợp lệ, ném RuleError nếu không.
 // Luật: lấy trong HÔM NAY (giờ Việt Nam), trong giờ mở cửa, và sau giờ đặt ít nhất 10 phút.
 // Đúng 21:00:00 vẫn tính là trong giờ (chủ quán chưa trả lời, xem use-case "cần hỏi chủ quán" số 5).

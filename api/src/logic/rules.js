@@ -28,3 +28,10 @@ export const authRules = {
   access_ttl_seconds: 15 * 60,  // vé ngắn (access_token) sống 15 phút
   refresh_ttl_days: 30,         // vé dài (refresh_token) sống 30 ngày
 };
+
+// Giới hạn thử mã giảm giá khi xem trước tiền (docs/api.md, mục "Xem trước tiền").
+// Số liệu là ĐỀ XUẤT, chủ quán chưa trả lời. Chỉ đếm lần nhập SAI mã, tính theo từng khách.
+export const voucherRules = {
+  max_failures: 10,
+  window_seconds: 15 * 60,
+};

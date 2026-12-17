@@ -300,3 +300,196 @@ Ba vai trò: **khách** (`customer`), **nhân viên** (`staff`), **chủ quán**
 Chốt tạm, chờ chủ quán xác nhận: nhân viên và chủ quán **không** đặt, hủy hay xem danh sách đơn hộ khách; quầy **chưa** được hủy đơn (xem việc 11); thực đơn cho xem khi chưa đăng nhập.
 
 Bài kiểm tra: `api/tests/roles.test.js` (khách Lan, khách Bảo, nhân viên).
+
+## Xem một món
+
+Đã làm ngày 2026-12-15. Việc **6a**, đi kèm việc 6 "Xem thực đơn". Dùng cho màn Chi tiết món: tải lại một món cho mới nhất, kèm đủ tùy chọn.
+
+| | |
+|---|---|
+| Địa chỉ | `GET /api/v1/menu/{id}` |
+| Ai gọi được | Ai cũng gọi được, không cần đăng nhập (giống việc 6) |
+| App gửi lên | Chỉ số món trong địa chỉ. Không có tham số nào khác (lọc và sắp xếp của việc 6 không áp dụng ở đây) |
+
+Món xem được theo **cùng luật "còn bán" với thực đơn**: món bật `is_visible` **và** nhóm bật `is_active`; tùy chọn chỉ có khi còn bán (`is_available`).
+
+**Trả về (200):**
+
+```json
+{"data": {"id": 4, "name": "Cà phê sữa đá", "description": "Cà phê phin pha sữa đặc.",
+          "base_price": 29000, "image_url": null,
+          "category": {"id": 1, "name": "Cà phê"},
+          "options": {"size": [{"id": 25, "name": "M", "extra_price": 0}, {"id": 26, "name": "L", "extra_price": 10000}],
+                      "ice": [...], "sugar": [...]},
+          "rules": {"open_time": "06:30", "close_time": "21:00", "min_quantity": 1, "max_quantity": 20, "...": "..."}}}
+```
+
+Dạng món và `options` giống hệt trong thực đơn; thêm `category` và `rules` (số lượng 1 đến 20, giờ mở cửa...) để app không ghi cứng. Nhóm không có tùy chọn thì mảng rỗng. Giá và phụ thu (`extra_price`) chỉ để **hiển thị**; tiền thật vẫn do máy chủ tính khi đặt đơn.
+
+**Lỗi riêng:**
+
+| Mã | Khi nào | Lời báo |
+|---|---|---|
+| 404 `PRODUCT_NOT_FOUND` | Món không có thật, **bị ẩn (tạm hết)**, nhóm đã tắt, hoặc số món sai dạng (chữ, số âm, số quá lớn) | "Món này tạm hết hoặc không còn bán." |
+
+- Mọi trường hợp trên trả **cùng một câu** y hệt nhau, để không ai dò được món ẩn nào có thật.
+- Cơ sở dữ liệu chỉ có một cờ `is_visible` (công tắc "Tạm ẩn" của chủ quán), chưa có cờ "hết hàng" riêng. Nên "tạm hết" và "ẩn" là một. Có cần phân biệt hai việc này không: cần hỏi chủ quán.
+- Mã `PRODUCT_NOT_FOUND` cũng là mã đã ghi cho việc 17 (chủ quán sửa món).
+- Món đã mở ở màn Chi tiết mà sau đó bị ẩn: lần tải lại sẽ nhận 404 này, màn hiện "Món tạm hết".
+
+## Xem trước tiền
+
+Đã làm ngày 2026-12-15. Việc **8a**, đi kèm việc 8 "Đặt đơn". Dùng cho màn Giỏ hàng: hỏi máy chủ giá từng dòng, tạm tính, số tiền giảm của mã giảm giá và tổng, **trước khi** đặt đơn. App không tự cộng trừ tiền.
+
+| | |
+|---|---|
+| Địa chỉ | `POST /api/v1/orders/preview` |
+| Ai gọi được | Khách đã đăng nhập (giống việc 8). Nhân viên và chủ quán bị 403 |
+| App gửi lên | `items`: mỗi dòng `product_id`, `size`, `ice`, `sugar` (tên lựa chọn, đúng như trong thực đơn), `quantity` (1 đến 20); và `voucher_code` (nếu có, không phân biệt chữ hoa thường). **Không có giá nào**; trường giá nếu gửi kèm bị bỏ qua. Không cần giờ lấy, cách trả hay `Idempotency-Key` |
+
+Máy chủ tính thử bằng **đúng các hàm tính tiền của việc 8** (giá món theo thực đơn, phụ thu, kiểm món còn bán và tùy chọn, kiểm voucher). **Không tạo đơn, không khóa dòng và không giữ lượt của voucher.** Mỗi lần gọi là một lần tính mới, nên giá luôn là giá hiện tại của thực đơn.
+
+**Trả về (200):**
+
+```json
+{"data": {"items": [{"product_id": 4, "product_name": "Cà phê sữa đá", "size_name": "L", "ice_name": "Ít đá",
+                     "sugar_name": "50%", "unit_price": 39000, "quantity": 2, "line_amount": 78000}],
+          "voucher_code": "GIAM20K",
+          "subtotal_amount": 78000, "discount_amount": 20000, "total_amount": 58000}}
+```
+
+Tên trường các dòng giống đơn đã đặt ở việc 8. `voucher_code` là `null` khi không dùng mã, và là cách viết trong cơ sở dữ liệu dù khách gõ chữ thường. Giảm theo tiền không vượt tạm tính; giảm theo phần trăm làm tròn **xuống** đồng.
+
+**Lỗi riêng** (dùng lại mã và câu của việc 8):
+
+| Mã | Khi nào | Ví dụ lời báo |
+|---|---|---|
+| 409 `VOUCHER_INVALID` | Mã sai, ngừng áp dụng, chưa đến ngày, hết hạn, hết lượt | "Mã giảm giá đã hết hạn." |
+| 409 `PRODUCT_UNAVAILABLE` | Có món hết hoặc ẩn; kèm `products` (số món và tên) | "Món đã hết hoặc không còn bán: ..." |
+| 400 `OPTION_INVALID` | Size, đá, đường không có cho món đó | |
+| 400 `EMPTY_CART`, `QUANTITY_INVALID` | Giỏ trống; số lượng ngoài 1 đến 20 | |
+| 400 `VALIDATION_FAILED` | Dữ liệu gửi lên sai dạng | |
+| 429 `VOUCHER_TOO_MANY` | Nhập sai mã quá nhiều lần; kèm header `Retry-After` và `retry_after_seconds` | "Bạn nhập sai mã giảm giá quá nhiều lần. Hãy thử lại sau 15 phút." |
+
+**Giới hạn thử mã:** mỗi khách chỉ được nhập **sai 10 lần trong 15 phút**; lần thứ 11 trả 429. Số liệu là đề xuất, cần hỏi chủ quán (đổi ở `voucherRules` trong `api/src/logic/rules.js`).
+- Chỉ đếm lần mã **sai** (`VOUCHER_INVALID`). Gọi không kèm mã, hoặc áp mã đúng rồi đổi số lượng nhiều lần, không bị tính.
+- Đang bị khóa thì mọi lần gọi **có kèm mã** bị từ chối, kể cả mã đúng (để không ai dò được mã bằng cách thử liên tục). Gọi không kèm mã vẫn được.
+- Đếm theo từng khách, lưu trong bộ nhớ của máy chủ: tắt máy chủ là đếm lại từ đầu, và chạy nhiều máy chủ thì mỗi máy đếm riêng.
+
+**Lưu ý:** xem trước không giữ lượt, nên mã còn một lượt vẫn có thể bị người khác dùng mất giữa lúc xem trước và lúc đặt đơn. Khi đó việc 8 vẫn báo `VOUCHER_INVALID` và màn đặt đơn phải xử lý.
+
+## Ghi chú đơn
+
+Đã làm ngày 2026-12-15. Thêm trường **`note`** (ghi chú của khách, ví dụ "ít ngọt giúp em") vào **việc 8 "Đặt đơn"**. Mục này thêm vào bảng việc 8 ở trên, không thay phần nào khác.
+
+| | |
+|---|---|
+| App gửi lên (thêm) | `note`: chữ, **tối đa 200 ký tự**, không bắt buộc. Máy chủ cắt khoảng trắng hai đầu; bỏ trống, chỉ có dấu cách hoặc không gửi thì lưu rỗng (`null`). App cũ không gửi `note` vẫn đặt được |
+| Đơn trả về (thêm) | `note` ở việc 8 và việc 10 (chi tiết đơn); `null` nếu không ghi |
+| Lỗi | 400 `VALIDATION_FAILED`, câu ở `fields.note`: "Ghi chú tối đa 200 ký tự." (quá 200 ký tự hoặc không phải chữ) |
+| Gửi lại cùng `Idempotency-Key` | Ghi chú là một phần nội dung: khác ghi chú thì báo `REQUEST_ID_REUSED`. Rỗng và `null` coi như nhau |
+
+- 200 ký tự tính theo **ký tự**, kể cả chữ có dấu và biểu tượng (mỗi cái là một).
+- Cột `orders.note` có từ migration 002 (bước 1: cho phép rỗng). Không đổi cơ sở dữ liệu. `api/db/schema.sql` chưa ghi cột này; bước 2 và 3 của migration 002 chưa làm.
+- Ghi chú chỉ để quán đọc, không ảnh hưởng giá hay tổng tiền.
+
+## Báo tin trực tiếp
+
+Đã làm ngày 2026-12-15. Kênh **WebSocket** để màn Theo dõi đơn biết ngay khi đơn đổi trạng thái, không phải kéo xuống làm mới. Chỉ **khách** dùng. Kênh chỉ báo tin; muốn xem đủ đơn (món, tiền) thì vẫn gọi việc 10.
+
+### Nối kênh
+
+| | |
+|---|---|
+| Địa chỉ | `ws://<máy chủ>:3000/api/v1/live` (máy ảo Android: `ws://10.0.2.2:3000/api/v1/live`). Bản thật dùng `wss://` |
+| Gửi vé | Ngay khi nối được, **tin đầu tiên** app gửi phải là vé đăng nhập (vé ngắn, `access_token` của `POST /auth/login` hoặc `/auth/refresh`) |
+| Dạng tin vé | `{"type":"auth","access_token":"<vé>","watch":[10,11]}` |
+| `watch` | Không bắt buộc. Các số đơn app đang xem, **tối đa 20**. Server gửi ngay trạng thái hiện tại của các đơn này (chỉ đơn của chính người đó) |
+
+- **Vì sao không gửi vé trên địa chỉ** (ví dụ `?token=...`): địa chỉ hay bị ghi vào nhật ký máy chủ và các máy trung gian. Trình duyệt (bản web của app) cũng không gửi được header `Authorization` khi mở WebSocket.
+- Vé được kiểm như mọi việc khác: đúng chữ ký, còn hạn, tài khoản còn; vai trò đọc từ cơ sở dữ liệu, không tin vai trò ghi trong vé.
+- Sau tin vé, app không cần gửi gì thêm; server bỏ qua các tin sau.
+- Server hỏi thăm (ping) mỗi 30 giây; kết nối không trả lời thì bị dọn.
+
+### Bị từ chối
+
+Server gửi một tin lỗi (cùng khuôn lỗi của API) rồi **đóng kênh** với mã đóng riêng:
+
+| Khi nào | Mã đóng | `error.code` | `error.message` |
+|---|---|---|---|
+| Quá 5 giây sau khi nối mà chưa gửi vé | 4401 | `UNAUTHENTICATED` | "Bạn cần gửi vé đăng nhập ngay khi nối kênh." |
+| Tin đầu tiên không phải tin vé | 4401 | `UNAUTHENTICATED` | "Tin đầu tiên phải là vé đăng nhập: {"type":"auth","access_token":"..."}." |
+| Vé sai, hết hạn, hoặc tài khoản không còn | 4401 | `UNAUTHENTICATED` | "Bạn cần đăng nhập lại." |
+| Vé **hết hạn giữa chừng** (vé ngắn sống 15 phút) | 4401 | `UNAUTHENTICATED` | "Vé đăng nhập đã hết hạn, bạn nối lại bằng vé mới." |
+| Tài khoản không phải khách (nhân viên, chủ quán) | 4403 | `FORBIDDEN` | "Bạn không có quyền làm việc này." |
+| `watch` sai dạng (không phải danh sách số nguyên dương, quá 20 số) | 4400 | `VALIDATION_FAILED` | "\"watch\" phải là danh sách tối đa 20 số đơn (số nguyên dương)." |
+| Máy chủ gặp sự cố | 1011 | `SERVER_ERROR` | "Máy chủ đang gặp sự cố, thử lại sau." |
+
+Ví dụ tin lỗi: `{"type":"error","error":{"code":"UNAUTHENTICATED","message":"Bạn cần đăng nhập lại."}}`
+
+**App nên làm:** gặp mã 4401 thì đổi vé (`POST /auth/refresh`) rồi nối lại; đổi vé cũng hỏng thì đưa khách về màn Đăng nhập. Mất kết nối (mất sóng, mã 1006) thì đợi vài giây rồi nối lại, mỗi lần đợi lâu hơn một chút. Gặp 4403 hoặc 4400 thì không nối lại.
+
+### Các tin gửi xuống
+
+Mọi tin là JSON, có `type`.
+
+**1. `ready`**: vé đúng, kênh đã sẵn sàng. Nhắc lại các đơn app xin xem (đã bỏ số trùng).
+
+```json
+{"type":"ready","data":{"watch":[10,11]}}
+```
+
+**2. `order_status`**: trạng thái của một đơn. Chỉ **chủ đơn** nhận; khách khác không bao giờ nhận tin đơn của người khác.
+
+```json
+{"type":"order_status","event":"changed",
+ "data":{"order_id":10,"order_code":"CGRT7WF","status":"preparing","cancel_reason":null}}
+```
+
+| Trường | Ý nghĩa |
+|---|---|
+| `event` | `changed`: đơn **vừa đổi** trạng thái. `current`: trạng thái **hiện tại**, gửi ngay sau `ready` cho từng đơn trong `watch` (lúc mới nối và mỗi lần nối lại) |
+| `data.order_id` | Số đơn (dùng cho việc 10) |
+| `data.order_code` | Mã đơn để đọc ở quầy |
+| `data.status` | Trạng thái mới: `awaiting_payment`, `awaiting_accept`, `preparing`, `ready`, `cancelled` |
+| `data.cancel_reason` | Chỉ có khi `cancelled`: `customer` (khách hủy) hoặc `payment_timeout` (quá 15 phút chưa chuyển khoản); còn lại `null` |
+
+Tin **không có** tiền, món hay thông tin cá nhân.
+
+**Khi nào có tin `changed`:**
+
+| Việc | Ai làm | Tin cho chủ đơn |
+|---|---|---|
+| Nhận đơn (việc 14) | Nhân viên, chủ quán | `status: preparing` |
+| Hủy đơn (việc 11) | Khách | `status: cancelled`, `cancel_reason: customer`. Hủy lại đơn đã hủy: không đổi gì, không có tin |
+
+Tin chỉ gửi **sau khi** thay đổi đã ghi vào cơ sở dữ liệu. Các việc chưa làm (tự hủy đơn VietQR quá 15 phút, báo đơn xong) khi làm xong cũng sẽ gửi tin theo cùng khuôn này.
+
+### Nối lại thì không mất tin
+
+- Trong lúc mất kết nối, server **không giữ** tin cũ để gửi bù. Thay vào đó, mỗi lần nối lại app gửi lại `watch`, và server gửi ngay **trạng thái hiện tại** (`event: current`) của các đơn đó.
+- Đơn trong `watch` mà không có, hoặc của người khác, thì server **im lặng bỏ qua**: không báo lỗi, để không lộ đơn đó có tồn tại hay không.
+- Nếu đơn đổi đúng lúc server đang đọc trạng thái hiện tại, app nhận tin `changed` mới và **không** nhận thêm tin `current` cũ hơn cho đơn đó.
+
+### Giới hạn
+
+- Danh sách người đang nghe nằm trong bộ nhớ của **một** tiến trình server. Chạy nhiều tiến trình (nhiều máy chủ) thì phải đổi sang kênh dùng chung, ví dụ LISTEN/NOTIFY của PostgreSQL.
+- Mỗi tin app gửi lên tối đa 4 KB.
+- Gói thêm: `ws` (phần máy chủ WebSocket, đã được chủ dự án đồng ý). Không đổi cơ sở dữ liệu, không sửa `api/db/schema.sql`.
+- Tự kiểm: `node --env-file=.env --test tests/live.test.js` trong `api/` (Lan nhận tin đơn của Lan, Bảo không nhận; đơn thử tạo trong giao dịch rồi hủy, không để lại dữ liệu).
+
+## Đơn của quán: lọc trạng thái và báo xong
+
+Đã làm ngày 2026-12-15, cho màn "Đơn của quán" của nhân viên. Thêm **việc 13b** (lọc việc 13 theo trạng thái) và **việc 14b** (báo đơn xong). Các việc 13, 14 ở trên giữ nguyên.
+
+| # | Việc | Địa chỉ | Ai | App gửi lên | Server trả về | Lỗi riêng |
+|---|---|---|---|---|---|---|
+| 13b | Đơn của quán theo trạng thái | `GET /api/v1/staff/orders?status=awaiting_accept,preparing,ready` | Nhân viên, chủ quán | `status`: một hoặc nhiều trạng thái, **ngăn bằng dấu phẩy**. Chỉ nhận `awaiting_accept`, `preparing`, `ready`. **Không gửi thì như việc 13**: chỉ đơn Chờ nhận | Như việc 13: các đơn đủ món và tùy chọn, xếp theo `pickup_at` | 400 `VALIDATION_FAILED`, câu ở `fields.status` |
+| 14b | Báo đơn xong | `POST /api/v1/orders/{id}/ready` | Nhân viên, chủ quán | Không gì | Đơn với `status: ready` | `ORDER_NOT_FOUND`. `ORDER_NOT_PREPARING` (409): "Đơn chưa được nhận nên chưa báo xong được." `ORDER_ALREADY_READY` (409): "Đơn này đã báo xong rồi." (bấm lại hay hai người cùng bấm đều ra lỗi này; đơn không đổi hai lần). `ORDER_CANCELLED` (409): "Đơn đã bị hủy." |
+
+- **Chuỗi trạng thái ở quầy:** Chờ nhận → (việc 14 "Nhận đơn") → Đang pha → (việc 14b "Báo xong") → Đã xong. Đơn VietQR chưa trả tiền (`awaiting_payment`) không hiện ở quầy.
+- **Đơn Đã xong chỉ hiện trong ngày:** ở việc 13b, đơn `ready` chỉ lấy đơn có giờ lấy **hôm nay** (giờ Việt Nam). Lý do: chưa có trạng thái "đã giao/đã lấy" (mục "Để sau"), nên không có cách nào đưa đơn đã xong ra khỏi danh sách; không có luật này thì danh sách dài mãi. Đơn Chờ nhận và Đang pha thì hiện hết, kể cả ngày cũ, vì quầy còn việc phải làm với chúng. Khi có trạng thái "đã giao" thì bỏ luật này.
+- **"Đã giao" chưa có:** muốn có phải thêm một trạng thái vào bảng `orders` (đổi cơ sở dữ liệu, sửa `schema.sql`), và liên quan việc cộng điểm. Cần chủ dự án quyết riêng.
+- Báo xong cũng gửi tin cho chủ đơn qua kênh báo tin trực tiếp (`order_status`, `event: changed`, `status: ready`), như việc 14 và việc 11.
+- Nhiều trạng thái dùng **dấu phẩy trong một tham số**, không gửi lặp tên: `?status=preparing&status=ready` vẫn báo lỗi "Chỉ nhận một giá trị." như các danh sách khác.
+- Không đổi cơ sở dữ liệu, không sửa `api/db/schema.sql`. Tự kiểm: `node --env-file=.env --test tests/counter.test.js` trong `api/`.
